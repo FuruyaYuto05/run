@@ -275,6 +275,7 @@
     <ClInclude Include="Framework.h" />
 	<ClInclude Include="ForestManager.h" />
     <ClInclude Include="Game.h" />
+	<ClInclude Include="GameSettings.h" />
     <ClInclude Include="GameOverScene.h" />
     <ClInclude Include="GamePlayScene.h" />
     <ClInclude Include="ImGuiManager.h" />
@@ -315,6 +316,10 @@
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
+	<None Include="resources\gameSettings.json">
+	  <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+	  <TargetPath>resources\gameSettings.json</TargetPath>
+	</None>
     <None Include="resources\title\title.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <TargetPath>resources\title\title.png</TargetPath>

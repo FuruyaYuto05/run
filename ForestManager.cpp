@@ -3,6 +3,8 @@
 #include "Object3d.h"
 #include "Object3dCommon.h"
 #include "DebugLayout.h"
+#include "GameSettings.h"
+#include "Logger.h"
 #include <algorithm>
 
 #ifdef USE_IMGUI
@@ -36,6 +38,22 @@ float BuildingRotationTowardRoad(float side) {
 }
 
 void ForestManager::Initialize(Object3dCommon* object3dCommon) {
+	GameSettings settings;
+	std::string settingsError;
+	if (!LoadGameSettings(settings, settingsError)) {
+		Logger::Log("[GameSettings] " + settingsError + "; using defaults.\n");
+	}
+	treeScale_ = settings.treeScale;
+	treeSideMin_ = settings.treeSideMin;
+	treeSideMax_ = settings.treeSideMax;
+	treeSpacingMin_ = settings.treeSpacingMin;
+	treeSpacingMax_ = settings.treeSpacingMax;
+	villageStartDistance_ = settings.villageStart;
+	villageFirstBuildingDistance_ = settings.firstBuildingDistance;
+	buildingScale_ = settings.buildingScale;
+	buildingSideMin_ = settings.buildingSideMin;
+	buildingSideMax_ = settings.buildingSideMax;
+	buildingSpacing_ = settings.buildingSpacing;
 	trees_.reserve(kTreesPerSide * 2);
 	for (const float side : { -1.0f, 1.0f }) {
 		float z = kFirstTreeZ;
@@ -230,7 +248,8 @@ void ForestManager::DrawImGui(float runDistance, float cameraZ) {
 #ifdef USE_IMGUI
 	DebugLayout::BeginPanel("World / Side Scenery", DebugLayout::Panel::Bottom);
 	ImGui::Text("Run Distance: %.0f m", runDistance);
-	ImGui::Text("Use sliders only. Restart the scene to reset placement.");
+	ImGui::Text("Initial settings: resources/gameSettings.json (reload on restart)");
+	ImGui::Text("Sliders are temporary and do not save to the file.");
 	ImGui::Text("Drawn: Trees %zu / %zu, Houses %zu / %zu",
 		drawnTreeCount_, trees_.size(), drawnBuildingCount_, villageBuildings_.size());
 
@@ -248,7 +267,7 @@ void ForestManager::DrawImGui(float runDistance, float cameraZ) {
 	ImGui::SliderFloat("House Side Max", &buildingSideMax_, 4.3f, 15.0f);
 	ImGui::SliderFloat("House Spacing", &buildingSpacing_, 2.0f, 30.0f);
 	ImGui::SliderFloat("First House Distance", &villageFirstBuildingDistance_, 5.0f, 100.0f);
-	ImGui::Text("Torii entrance: 300m");
+	ImGui::Text("Torii entrance: %.0fm", villageStartDistance_);
 	if (!villageStarted_ && ImGui::Button("Preview Village Now")) {
 		StartVillage(cameraZ, true);
 	}

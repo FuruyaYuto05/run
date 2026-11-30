@@ -19,16 +19,8 @@ constexpr float kRestartWaitDuration = 8.0f;
 constexpr float kRestartFadeDuration = 0.75f;
 constexpr float kTwoPi = 6.2831853f;
 
-float EaseOutBack(float t) {
-	constexpr float c1 = 1.70158f;
-	constexpr float c3 = c1 + 1.0f;
-	const float value = t - 1.0f;
-	return 1.0f + c3 * value * value * value + c1 * value * value;
-}
-
-float SmoothStep(float t) {
-	return t * t * (3.0f - 2.0f * t);
-}
+using Math::EaseOutBack;
+using Math::SmoothStep;
 }
 
 void TitleIntroState::Enter(TitleScene& scene) {

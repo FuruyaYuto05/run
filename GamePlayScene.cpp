@@ -82,8 +82,16 @@ constexpr int kDeathHandColumns = 6;
 constexpr int kDeathHandRows = 4;
 constexpr int kDeathHandCount = kDeathHandColumns * kDeathHandRows;
 
-float SmoothStep(float t) {
-	return t * t * (3.0f - 2.0f * t);
+using Math::SmoothStep;
+
+// 単色の画面効果は、白い画像を色・位置・大きさで使い分ける。
+std::unique_ptr<Sprite> CreateColorOverlay(const Math::Vector2& position, const Math::Vector2& size, const Math::Vector4& color) {
+	auto sprite = std::make_unique<Sprite>();
+	sprite->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
+	sprite->SetPosition(position);
+	sprite->SetSize(size);
+	sprite->SetColor(color);
+	return sprite;
 }
 
 Math::Vector3 LerpVector3(const Math::Vector3& start, const Math::Vector3& end, float t) {
@@ -621,17 +629,8 @@ void GamePlayScene::UpdateStartRunEffect() {
 
 void GamePlayScene::InitializeSceneReveal() {
 	// 画面を左右半分ずつ覆う黒いスプライトを作る。
-	revealLeftSprite_ = std::make_unique<Sprite>();
-	revealLeftSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	revealLeftSprite_->SetPosition({ 320.0f, 360.0f });
-	revealLeftSprite_->SetSize({ 640.0f, 720.0f });
-	revealLeftSprite_->SetColor({ 0.0f, 0.0f, 0.0f, 1.0f });
-
-	revealRightSprite_ = std::make_unique<Sprite>();
-	revealRightSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	revealRightSprite_->SetPosition({ 960.0f, 360.0f });
-	revealRightSprite_->SetSize({ 640.0f, 720.0f });
-	revealRightSprite_->SetColor({ 0.0f, 0.0f, 0.0f, 1.0f });
+	revealLeftSprite_ = CreateColorOverlay({ 320.0f, 360.0f }, { 640.0f, 720.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
+	revealRightSprite_ = CreateColorOverlay({ 960.0f, 360.0f }, { 640.0f, 720.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
 
 	sceneRevealTime_ = 0.0f;
 	sceneRevealActive_ = true;
@@ -641,11 +640,7 @@ void GamePlayScene::InitializeSceneReveal() {
 
 void GamePlayScene::InitializeGameUi() {
 	// 3Dを描いたあとにだけ重ねる夜色。UIはこのあとに描くため、読みやすさは保つ。
-	nightTintSprite_ = std::make_unique<Sprite>();
-	nightTintSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	nightTintSprite_->SetPosition({ 640.0f, 360.0f });
-	nightTintSprite_->SetSize({ 1280.0f, 720.0f });
-	nightTintSprite_->SetColor({ 0.03f, 0.08f, 0.16f, 0.28f });
+	nightTintSprite_ = CreateColorOverlay({ 640.0f, 360.0f }, { 1280.0f, 720.0f }, { 0.03f, 0.08f, 0.16f, 0.28f });
 	nightTintSprite_->Update();
 
 	// スコアの下に置き、ゲーム中でもタイトルへ戻れることを知らせる。
@@ -742,7 +737,7 @@ void GamePlayScene::UpdateSceneReveal() {
 	constexpr float kRevealDuration = 0.85f;
 	sceneRevealTime_ += kDeltaTime;
 	const float t = std::clamp(sceneRevealTime_ / kRevealDuration, 0.0f, 1.0f);
-	const float eased = t * t * (3.0f - 2.0f * t);
+	const float eased = SmoothStep(t);
 
 	revealLeftSprite_->SetPosition({ 320.0f - 650.0f * eased, 360.0f });
 	revealRightSprite_->SetPosition({ 960.0f + 650.0f * eased, 360.0f });
@@ -756,18 +751,10 @@ void GamePlayScene::UpdateSceneReveal() {
 
 void GamePlayScene::InitializeGameOverEffect() {
 	// 白画像を着色し、暗い赤のフラッシュと最後の暗転に使う。
-	gameOverTintSprite_ = std::make_unique<Sprite>();
-	gameOverTintSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	gameOverTintSprite_->SetPosition({ 640.0f, 360.0f });
-	gameOverTintSprite_->SetSize({ 1280.0f, 720.0f });
-	gameOverTintSprite_->SetColor({ 0.32f, 0.0f, 0.0f, 0.0f });
+	gameOverTintSprite_ = CreateColorOverlay({ 640.0f, 360.0f }, { 1280.0f, 720.0f }, { 0.32f, 0.0f, 0.0f, 0.0f });
 	gameOverTintSprite_->Update();
 
-	gameOverFadeSprite_ = std::make_unique<Sprite>();
-	gameOverFadeSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	gameOverFadeSprite_->SetPosition({ 640.0f, 360.0f });
-	gameOverFadeSprite_->SetSize({ 1280.0f, 720.0f });
-	gameOverFadeSprite_->SetColor({ 0.0f, 0.0f, 0.0f, 0.0f });
+	gameOverFadeSprite_ = CreateColorOverlay({ 640.0f, 360.0f }, { 1280.0f, 720.0f }, { 0.0f, 0.0f, 0.0f, 0.0f });
 	gameOverFadeSprite_->Update();
 
 	deathHandStamps_.clear();

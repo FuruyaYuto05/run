@@ -12,10 +12,13 @@ constexpr float kLogGroundY = 0.33f;
 // 倒れ終わるまでに余裕ができるよう、遠めから反応させる。
 constexpr float kLogFallTriggerZ = 16.0f;
 constexpr float kLogFallDuration = 0.52f;
+struct ObstacleVisual { ObstacleType type; const char* model; float scale; };
+constexpr ObstacleVisual kObstacleVisuals[] = {
+	{ ObstacleType::StoneLantern, "building/k_ryu_shizumi_tourou.glb", 0.80f },
+	{ ObstacleType::Log, "maruta.obj", 0.55f },
+};
 
-float SmoothStep(float t) {
-	return t * t * (3.0f - 2.0f * t);
-}
+using Math::SmoothStep;
 }
 
 Obstacle::Obstacle() = default;
@@ -48,15 +51,12 @@ void Obstacle::Initialize(Object3dCommon* object3dCommon, const Math::Vector3& i
 }
 
 void Obstacle::ConfigureModel() {
-	if (type_ == ObstacleType::Log) {
-		// 道を横断する丸太。低いのでジャンプで越えられる。
-		object3d_->SetModel("maruta.obj");
-		object3d_->SetScale({ 0.55f, 0.55f, 0.55f });
-	} else {
-		// 森の参道に置く障害物は、沈み灯籠のモデルへ差し替える。
-		object3d_->SetModel("building/k_ryu_shizumi_tourou.glb");
-		object3d_->SetScale({ 0.80f, 0.80f, 0.80f });
+	const ObstacleVisual* visual = &kObstacleVisuals[0];
+	for (const ObstacleVisual& candidate : kObstacleVisuals) {
+		if (candidate.type == type_) { visual = &candidate; break; }
 	}
+	object3d_->SetModel(visual->model);
+	object3d_->SetScale({ visual->scale, visual->scale, visual->scale });
 }
 
 void Obstacle::Finalize() {

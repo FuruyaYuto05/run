@@ -7,6 +7,12 @@
 
 namespace {
 constexpr float kHalfPi = 1.5707963f;
+struct ItemVisual { ItemType type; const char* model; float scale; };
+constexpr ItemVisual kItemVisuals[] = {
+	{ ItemType::None, "miniSoul.obj", 0.40f },
+	{ ItemType::MiniSoul, "miniSoul.obj", 0.40f },
+	{ ItemType::HealOhuda, "healOhuda.obj", 0.55f },
+};
 }
 
 Item::Item() = default;
@@ -19,14 +25,13 @@ void Item::Initialize(Object3dCommon* object3dCommon, ItemType type, const Math:
 	object3d_ = std::make_unique<Object3d>();
 	object3d_->Initialize(object3dCommon);
 
-	if (type_ == ItemType::HealOhuda) {
-		object3d_->SetModel("healOhuda.obj");
-		object3d_->SetScale({ 0.55f, 0.55f, 0.55f });
-	} else {
-		object3d_->SetModel("miniSoul.obj");
-		// テンプルランのコインのように、連続取得する小さな魂にする。
-		object3d_->SetScale({ 0.40f, 0.40f, 0.40f });
+	// 種類ごとの違いはデータで持ち、設定する処理は共通にする。
+	const ItemVisual* visual = &kItemVisuals[0];
+	for (const ItemVisual& candidate : kItemVisuals) {
+		if (candidate.type == type_) { visual = &candidate; break; }
 	}
+	object3d_->SetModel(visual->model);
+	object3d_->SetScale({ visual->scale, visual->scale, visual->scale });
 	object3d_->SetTranslate(basePosition_);
 	// Blenderで上方向だったZ軸を、ゲーム内の上方向Y軸へ向ける。
 	object3d_->SetRotate({ -kHalfPi, 0.0f, 0.0f });

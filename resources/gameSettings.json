@@ -1,0 +1,22 @@
+{
+  "forest": {
+    "treeScale": 0.25,
+    "treeSideMin": 3.803,
+    "treeSideMax": 3.803,
+    "treeSpacingMin": 2.383,
+    "treeSpacingMax": 15.0,
+    "villageStart": 300.0,
+    "firstBuildingDistance": 20.898,
+    "buildingScale": 0.651,
+    "buildingSideMin": 4.3,
+    "buildingSideMax": 4.3,
+    "buildingSpacing": 2.0
+  },
+  "spawn": {
+    "logSideX": 4.2,
+    "soulPair":      { "weight": 10, "advance": 11, "obstacleOffset": 0.0, "itemOffset": 2.0, "itemCount": 2, "itemSpacing": 2.25 },
+    "lanternDetour": { "weight": 70, "advance": 14, "obstacleOffset": 3.5, "itemOffset": 6.0, "itemCount": 2, "itemSpacing": 2.25 },
+    "logReward":     { "weight":  7, "advance": 19, "obstacleOffset": 3.5, "itemOffset": 6.2, "itemCount": 5, "itemSpacing": 2.25 },
+    "ofudaDetour":   { "weight": 13, "advance": 15, "obstacleOffset": 3.5, "itemOffset": 7.0, "itemCount": 1, "itemSpacing": 2.25 }
+  }
+}

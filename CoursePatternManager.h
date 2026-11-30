@@ -3,6 +3,7 @@
 #include "Item.h"
 #include "Math.h"
 #include "Obstacle.h"
+#include "GameSettings.h"
 #include <memory>
 #include <random>
 #include <vector>
@@ -30,6 +31,7 @@ private:
 	void AppendPattern();
 	void AddObstacle(ObstacleType type, float x, float z);
 	void AddItem(ItemType type, int laneIndex, float z);
+	void AddItemRow(ItemType type, int laneIndex, float patternZ, const SpawnPatternSettings& config);
 	PatternType ChoosePattern();
 	int RandomLaneIndex();
 	int RandomDifferentLane(int excludedLane);
@@ -42,4 +44,5 @@ private:
 	float nextPatternZ_ = 20.0f;
 	PatternType previousPattern_ = PatternType::SoulPair;
 	bool forceSoulPairAfterLog_ = false;
+	GameSettings settings_{};
 };

@@ -1,6 +1,7 @@
 #include "CoursePatternManager.h"
 
 #include "Object3dCommon.h"
+#include "Logger.h"
 #include <algorithm>
 #include <cmath>
 
@@ -13,7 +14,6 @@ constexpr float kSoulY = 1.10f;
 constexpr float kOfudaY = 1.45f;
 constexpr float kKeepAheadDistance = 115.0f;
 constexpr float kRemoveBehindDistance = 4.0f;
-constexpr float kSoulSpacing = 2.25f;
 constexpr float kLanternCollisionHalfWidth = 0.8f;
 constexpr float kLanternCollisionHalfDepth = 0.8f;
 constexpr float kLogCollisionHalfWidth = 3.4f;
@@ -28,6 +28,11 @@ float ObstacleY(ObstacleType type) {
 
 void CoursePatternManager::Initialize(Object3dCommon* object3dCommon) {
 	object3dCommon_ = object3dCommon;
+	settings_ = GameSettings{};
+	std::string settingsError;
+	if (!LoadGameSettings(settings_, settingsError)) {
+		Logger::Log("[GameSettings] " + settingsError + "; using defaults.\n");
+	}
 	nextPatternZ_ = 20.0f;
 	// 開始直後から奥まで連続して見える分を用意する。
 	while (nextPatternZ_ < kKeepAheadDistance) {
@@ -118,37 +123,31 @@ ItemType CoursePatternManager::CheckCollection(const Math::Vector3& playerPositi
 void CoursePatternManager::AppendPattern() {
 	const PatternType pattern = ChoosePattern();
 	const float z = nextPatternZ_;
+	const SpawnPatternSettings& config = settings_.patterns[static_cast<size_t>(pattern)];
 
 	switch (pattern) {
 		// ここにパターンごとの障害物やアイテムの配置を追加する
 	case PatternType::SoulPair: {
 		// 2個の魂は障害物なしで、どのレーンにも自然に置く。
 		const int lane = RandomLaneIndex();
-		AddItem(ItemType::MiniSoul, lane, z + 2.0f);
-		AddItem(ItemType::MiniSoul, lane, z + 2.0f + kSoulSpacing);
-		nextPatternZ_ += 11.0f;
+		AddItemRow(ItemType::MiniSoul, lane, z, config);
 		break;
 	}
 	case PatternType::LanternDetour: {
 		// 石灯籠はもっとも多い基本障害物。空いたレーンに魂を2個置く。
 		const int blockedLane = RandomLaneIndex();
 		const int rewardLane = RandomDifferentLane(blockedLane);
-		AddObstacle(ObstacleType::StoneLantern, kLanePositions[blockedLane], z + 3.5f);
-		AddItem(ItemType::MiniSoul, rewardLane, z + 6.0f);
-		AddItem(ItemType::MiniSoul, rewardLane, z + 6.0f + kSoulSpacing);
-		nextPatternZ_ += 14.0f;
+		AddObstacle(ObstacleType::StoneLantern, kLanePositions[blockedLane], z + config.obstacleOffset);
+		AddItemRow(ItemType::MiniSoul, rewardLane, z, config);
 		break;
 	}
 	case PatternType::LogReward: {
 		// 低頻度の丸太。飛び越えた先に5個並べて、ジャンプする理由を作る。
 		// 丸太は左右どちらかの道の外側で立たせ、近づくと中央へ倒す。
 		std::bernoulli_distribution sideDistribution(0.5);
-		const float standingSideX = sideDistribution(randomEngine_) ? -4.2f : 4.2f;
-		AddObstacle(ObstacleType::Log, standingSideX, z + 3.5f);
-		for (int i = 0; i < 5; ++i) {
-			AddItem(ItemType::MiniSoul, 1, z + 6.2f + kSoulSpacing * static_cast<float>(i));
-		}
-		nextPatternZ_ += 19.0f;
+		const float standingSideX = sideDistribution(randomEngine_) ? -settings_.logSideX : settings_.logSideX;
+		AddObstacle(ObstacleType::Log, standingSideX, z + config.obstacleOffset);
+		AddItemRow(ItemType::MiniSoul, 1, z, config);
 		forceSoulPairAfterLog_ = true;
 		break;
 	}
@@ -156,12 +155,12 @@ void CoursePatternManager::AppendPattern() {
 		// 回復お札は障害物の奥、かつ魂の列とは異なるレーンにだけ置く。
 		const int blockedLane = RandomLaneIndex();
 		const int ofudaLane = RandomDifferentLane(blockedLane);
-		AddObstacle(ObstacleType::StoneLantern, kLanePositions[blockedLane], z + 3.5f);
-		AddItem(ItemType::HealOhuda, ofudaLane, z + 7.0f);
-		nextPatternZ_ += 15.0f;
+		AddObstacle(ObstacleType::StoneLantern, kLanePositions[blockedLane], z + config.obstacleOffset);
+		AddItemRow(ItemType::HealOhuda, ofudaLane, z, config);
 		break;
 	}
 	}
+	nextPatternZ_ += config.advance;
 	previousPattern_ = pattern;
 }
 // ランダムにパターンを選ぶ
@@ -178,6 +177,12 @@ void CoursePatternManager::AddItem(ItemType type, int laneIndex, float z) {
 	item->Initialize(object3dCommon_, type, { kLanePositions[laneIndex], type == ItemType::HealOhuda ? kOfudaY : kSoulY, z });
 	items_.push_back(std::move(item));
 }
+
+void CoursePatternManager::AddItemRow(ItemType type, int laneIndex, float patternZ, const SpawnPatternSettings& config) {
+	for (int i = 0; i < config.itemCount; ++i) {
+		AddItem(type, laneIndex, patternZ + config.itemOffset + config.itemSpacing * static_cast<float>(i));
+	}
+}
 // ランダムにレーン番号を返す
 CoursePatternManager::PatternType CoursePatternManager::ChoosePattern() {
 	if (forceSoulPairAfterLog_) {
@@ -187,7 +192,9 @@ CoursePatternManager::PatternType CoursePatternManager::ChoosePattern() {
 	// 灯籠70%、通常の魂10%、回復お札13%、丸太7%。
 	// お札のパターンにも灯籠を置くため、全体として灯籠が主役になる。
 	// 連続で同じ形が続かないよう再抽選する。
-	std::discrete_distribution<int> distribution({ 10, 70, 7, 13 });
+	const std::array<float, 4> weights = { settings_.patterns[0].weight, settings_.patterns[1].weight,
+		settings_.patterns[2].weight, settings_.patterns[3].weight };
+	std::discrete_distribution<int> distribution(weights.begin(), weights.end());
 	PatternType result = previousPattern_;
 	for (int attempt = 0; attempt < 4 && result == previousPattern_; ++attempt) {
 		result = static_cast<PatternType>(distribution(randomEngine_));

@@ -53,16 +53,15 @@ constexpr int kHandColumns = 6;
 constexpr int kHandRows = 4;
 constexpr int kHandStampCount = kHandColumns * kHandRows;
 
-float EaseOutBack(float t) {
-	constexpr float c1 = 1.70158f;
-	constexpr float c3 = c1 + 1.0f;
-	const float value = t - 1.0f;
-	return 1.0f + c3 * value * value * value + c1 * value * value;
-}
+struct OrbitShot { float upperBound; float radiusBase; float radiusRange; float heightBase; float heightRange; };
+constexpr OrbitShot kOrbitShots[] = {
+	{ 0.34f, 6.5f, 2.5f, 1.8f, 2.5f },
+	{ 0.67f, 10.0f, 4.0f, 8.0f, 4.0f },
+	{ 1.00f, 18.0f, 5.0f, 3.5f, 4.0f },
+};
 
-float SmoothStep(float t) {
-	return t * t * (3.0f - 2.0f * t);
-}
+using Math::EaseOutBack;
+using Math::SmoothStep;
 
 }
 
@@ -446,19 +445,12 @@ void TitleScene::SelectNextOrbitTarget() {
 	orbitTargetSpeed_ = 0.38f + NextRandom01() * 0.17f;
 
 	const float shotType = NextRandom01();
-	if (shotType < 0.34f) {
-		// 近距離：キャラクターを大きく映す。
-		orbitTargetRadius_ = 6.5f + NextRandom01() * 2.5f;
-		orbitTargetHeight_ = 1.8f + NextRandom01() * 2.5f;
-	} else if (shotType < 0.67f) {
-		// 俯瞰：上から走っている姿を見下ろす。
-		orbitTargetRadius_ = 10.0f + NextRandom01() * 4.0f;
-		orbitTargetHeight_ = 8.0f + NextRandom01() * 4.0f;
-	} else {
-		// 遠距離：キャラクターと周囲を広く映す。
-		orbitTargetRadius_ = 18.0f + NextRandom01() * 5.0f;
-		orbitTargetHeight_ = 3.5f + NextRandom01() * 4.0f;
+	const OrbitShot* shot = &kOrbitShots[2];
+	for (const OrbitShot& candidate : kOrbitShots) {
+		if (shotType < candidate.upperBound) { shot = &candidate; break; }
 	}
+	orbitTargetRadius_ = shot->radiusBase + NextRandom01() * shot->radiusRange;
+	orbitTargetHeight_ = shot->heightBase + NextRandom01() * shot->heightRange;
 
 	orbitChangeTimer_ = 3.5f + NextRandom01() * 3.0f;
 }

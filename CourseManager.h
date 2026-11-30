@@ -25,8 +25,8 @@ private:
 	std::vector<std::unique_ptr<CourseSegment>> courseSegments_;
 	std::vector<std::unique_ptr<Object3d>> cornerFloors_;
 	std::vector<std::unique_ptr<Object3d>> cornerForestGrounds_;
-	float moveSpeed_ = 0.20f;
-	float initialMoveSpeed_ = 0.20f;
+	float moveSpeed_ = 0.28f;
+	float initialMoveSpeed_ = 0.28f;
 	float comparisonElapsedTime_ = 0.0f;
 	float runDistance_ = 0.0f;
 	float villageStartDistance_ = 300.0f;

@@ -29,7 +29,7 @@ constexpr float kCornerVillageGroundHeight = -0.18f;
 constexpr float kDeltaTime = 1.0f / 60.0f;
 // 10秒ごとに少しずつ速くし、序盤から緊張感を上げる。
 constexpr float kSpeedUpIntervalSeconds = 10.0f;
-constexpr float kSpeedUpAmount = 0.02f;
+constexpr float kSpeedUpAmount = 0.05f;
 constexpr float kMaxMoveSpeed = 0.5f;
 }
 

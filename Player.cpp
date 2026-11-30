@@ -14,7 +14,7 @@ constexpr float kLanePositions[] = { -2.0f, 0.0f, 2.0f };
 constexpr int kInvincibleFrames = 120;
 constexpr int kBlinkIntervalFrames = 6;
 // リザルト演出を確認しやすくするため、いったん開始時HPを1枚にする。
-constexpr int kInitialHp = 1;
+constexpr int kInitialHp = 2;
 constexpr float kMaxSpirit = 100.0f;
 // 魂を取り続けないと霊力がじわじわ尽きる速度。
 constexpr float kSpiritDrainPerSecond = 6.0f;

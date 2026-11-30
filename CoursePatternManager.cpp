@@ -1,7 +1,9 @@
 #include "CoursePatternManager.h"
 
 #include "Object3dCommon.h"
+#include "Object3d.h"
 #include "Logger.h"
+#include "PrototypeCourse.h"
 #include <algorithm>
 #include <cmath>
 
@@ -13,12 +15,19 @@ constexpr float kLogY = 0.33f;
 constexpr float kSoulY = 1.10f;
 constexpr float kOfudaY = 1.45f;
 constexpr float kKeepAheadDistance = 115.0f;
+struct PlatformKind { const char* model; float scale; float height; float length; float halfWidth; float rotation; };
+constexpr PlatformKind kForestPlatform{ "building/yn_nature_log.glb", 2.0f, 0.661213f * 2.0f, 2.62f * 2.0f, 0.50f, 1.5707963f };
+constexpr PlatformKind kVillagePlatform{ "building/k_hei.glb", 0.45f, 3.532f * 0.45f, 6.69f * 0.45f, 0.50f, 0.0f };
+constexpr int kPlatformCount = 2;
+constexpr float kPlatformClearance = 12.0f;
 constexpr float kRemoveBehindDistance = 4.0f;
 constexpr float kLanternCollisionHalfWidth = 0.8f;
 constexpr float kLanternCollisionHalfDepth = 0.8f;
 constexpr float kLogCollisionHalfWidth = 3.4f;
 constexpr float kLogCollisionHalfDepth = 0.8f;
 constexpr float kLogJumpClearHeight = 0.85f;
+// 判定地点の列に加え、手前にも一列置いて右レーンへ誘導する。
+constexpr float kTurnIndicatorOffsets[] = { 0.05f, PrototypeCourse::kTurnApproachOffset };
 
 // コースパターンの種類
 float ObstacleY(ObstacleType type) {
@@ -33,14 +42,33 @@ void CoursePatternManager::Initialize(Object3dCommon* object3dCommon) {
 	if (!LoadGameSettings(settings_, settingsError)) {
 		Logger::Log("[GameSettings] " + settingsError + "; using defaults.\n");
 	}
+	nextPlatformDistance_ = 35.0f;
 	nextPatternZ_ = 20.0f;
-	// 開始直後から奥まで連続して見える分を用意する。
-	while (nextPatternZ_ < kKeepAheadDistance) {
-		AppendPattern();
+	while (nextPatternZ_ < kKeepAheadDistance) { AppendPattern(); }
+	// 3か所分を再利用する。各角で通れるレーン以外の2列に表示する。
+	for (size_t slot = 0; slot < 3; ++slot) {
+		for (const float offset : kTurnIndicatorOffsets) {
+			for (int laneSlot = 0; laneSlot < 2; ++laneSlot) {
+				TurnIndicator indicator;
+				indicator.offset = offset;
+				indicator.turnSlot = slot;
+				indicator.blockedLaneSlot = laneSlot;
+				indicator.object = std::make_unique<Obstacle>();
+				indicator.object->Initialize(object3dCommon_, { 0.0f, kLanternY, -1000.0f }, ObstacleType::StoneLantern);
+				indicator.object->Update();
+				turnIndicators_.push_back(std::move(indicator));
+			}
+		}
 	}
 }
 
 void CoursePatternManager::Finalize() {
+	platforms_.clear();
+	platformCenters_.clear();
+	for (const auto& indicator : turnIndicators_) {
+		indicator.object->Finalize();
+	}
+	turnIndicators_.clear();
 	for (const auto& obstacle : obstacles_) {
 		obstacle->Finalize();
 	}
@@ -53,7 +81,24 @@ void CoursePatternManager::Finalize() {
 }
 
 void CoursePatternManager::Update(float cameraZ, float moveSpeed, float deltaTime) {
+	for (const auto& platform : platforms_) {
+		auto position = platform.object->GetTranslate();
+		position.z -= moveSpeed;
+		platform.object->SetTranslate(position);
+		platform.object->Update();
+	}
 	// カメラの位置に応じて、奥にコースパターンを追加す
+	for (const auto& indicator : turnIndicators_) {
+		const auto* turn = PrototypeCourse::TurnAt(indicator.turnSlot);
+		if (!turn) { continue; }
+		Math::Vector3 position = indicator.object->GetPosition();
+		// 右折なら左・中央、左折なら中央・右に置き、判定地点に合わせる。
+		const int lane = indicator.blockedLaneSlot + (turn->direction < 0 ? 1 : 0);
+		position.x = kLanePositions[lane];
+		position.z = turn->distance - PrototypeCourse::runDistance - indicator.offset;
+		indicator.object->SetPosition(position);
+		indicator.object->Update();
+	}
 	for (const auto& obstacle : obstacles_) {
 		Math::Vector3 position = obstacle->GetPosition();
 		position.z -= moveSpeed;
@@ -74,7 +119,22 @@ void CoursePatternManager::Update(float cameraZ, float moveSpeed, float deltaTim
 	}
 }
 
+void CoursePatternManager::UpdateTransformOnly() {
+	for (const auto& indicator : turnIndicators_) { indicator.object->UpdateTransformOnly(); }
+	for (const auto& obstacle : obstacles_) { obstacle->UpdateTransformOnly(); }
+	for (const auto& item : items_) { item->UpdateTransformOnly(); }
+	for (const auto& platform : platforms_) { platform.object->Update(); }
+}
+
 void CoursePatternManager::Draw() {
+	for (const auto& platform : platforms_) {
+		const float z = platform.object->GetTranslate().z;
+		if (z > -10.0f && z < kKeepAheadDistance) { platform.object->Draw(); }
+	}
+	for (const auto& indicator : turnIndicators_) {
+		const float z = indicator.object->GetPosition().z;
+		if (z >= -14.0f && z <= kKeepAheadDistance) { indicator.object->Draw(); }
+	}
 	for (const auto& obstacle : obstacles_) {
 		obstacle->Draw();
 	}
@@ -103,13 +163,23 @@ bool CoursePatternManager::CheckCollision(const Math::Vector3& playerPosition) c
 	return false;
 }
 
+float CoursePatternManager::GetSupportHeight(const Math::Vector3& playerPosition) const {
+	for (const auto& platform : platforms_) {
+		const auto& p = platform.object->GetTranslate();
+		if (std::abs(playerPosition.x - p.x) <= platform.halfWidth &&
+			std::abs(playerPosition.z - p.z) <= platform.halfLength) { return platform.height; }
+	}
+	return 0.0f;
+}
+
 ItemType CoursePatternManager::CheckCollection(const Math::Vector3& playerPosition) {
 	constexpr float kCollectionHalfWidth = 0.72f;
 	constexpr float kCollectionHalfDepth = 0.82f;
 	for (auto it = items_.begin(); it != items_.end(); ++it) {
 		const Math::Vector3& position = (*it)->GetPosition();
 		if (std::abs(playerPosition.x - position.x) > kCollectionHalfWidth ||
-			std::abs(playerPosition.z - position.z) > kCollectionHalfDepth) {
+			std::abs(playerPosition.z - position.z) > kCollectionHalfDepth ||
+			std::abs(playerPosition.y - position.y) > 1.6f) {
 			continue;
 		}
 		const ItemType type = (*it)->GetType();
@@ -121,6 +191,8 @@ ItemType CoursePatternManager::CheckCollection(const Math::Vector3& playerPositi
 }
 // コースパターンを追加す
 void CoursePatternManager::AppendPattern() {
+	if (PrototypeCourse::runDistance + nextPatternZ_ >= nextPlatformDistance_ &&
+		TryAppendPlatform(nextPatternZ_ + kPlatformClearance)) { return; }
 	const PatternType pattern = ChoosePattern();
 	const float z = nextPatternZ_;
 	const SpawnPatternSettings& config = settings_.patterns[static_cast<size_t>(pattern)];
@@ -163,9 +235,56 @@ void CoursePatternManager::AppendPattern() {
 	nextPatternZ_ += config.advance;
 	previousPattern_ = pattern;
 }
+
+bool CoursePatternManager::TryAppendPlatform(float z) {
+	const float absolute = PrototypeCourse::runDistance + z;
+	const PlatformKind& kind = absolute < settings_.villageStart ? kForestPlatform : kVillagePlatform;
+	const float end = absolute + kind.length * static_cast<float>(kPlatformCount - 1);
+	// 角と鳥居の前後は、レーン変更やジャンプの余裕を確保する。
+	if (PrototypeCourse::IsNearTurn(absolute, 24.0f) ||
+		PrototypeCourse::IsNearTurn(end, 24.0f) ||
+		(absolute < settings_.villageStart + 40.0f && end > settings_.villageStart - 40.0f)) { return false; }
+	for (const auto& obstacle : obstacles_) {
+		const float obstacleZ = obstacle->GetPosition().z;
+		if (obstacleZ >= z - kPlatformClearance && obstacleZ <= z + kind.length + kPlatformClearance) { return false; }
+	}
+	for (const auto& item : items_) {
+		const float itemZ = item->GetPosition().z;
+		if (itemZ >= z - kPlatformClearance && itemZ <= z + kind.length + kPlatformClearance) { return false; }
+	}
+	std::bernoulli_distribution chooseRight(0.5);
+	const float laneX = kLanePositions[chooseRight(randomEngine_) ? 2 : 0];
+	for (int i = 0; i < kPlatformCount; ++i) {
+		const float center = z + i * kind.length;
+		Platform platform;
+		platform.height = kind.height;
+		platform.halfLength = kind.length * 0.5f;
+		platform.halfWidth = kind.halfWidth;
+		platform.object = std::make_unique<Object3d>();
+		platform.object->Initialize(object3dCommon_);
+		platform.object->SetModel(kind.model);
+		platform.object->SetScale({ kind.scale, kind.scale, kind.scale });
+		platform.object->SetRotate({ 0.0f, kind.rotation, 0.0f });
+		platform.object->SetTranslate({ laneX, 0.0f, center });
+		platform.object->Update();
+		platforms_.push_back(std::move(platform));
+		platformCenters_.push_back(PrototypeCourse::runDistance + center);
+		auto soul = std::make_unique<Item>();
+		soul->Initialize(object3dCommon_, ItemType::MiniSoul, { laneX, kind.height + kSoulY, center });
+		items_.push_back(std::move(soul));
+	}
+	std::uniform_real_distribution<float> interval(settings_.platformMinInterval, settings_.platformMaxInterval);
+	nextPlatformDistance_ = absolute + interval(randomEngine_);
+	nextPatternZ_ = z + kind.length + kPlatformClearance;
+	return true;
+}
 // ランダムにパターンを選ぶ
 // ただし、丸太の後は必ず魂の列を置く
 void CoursePatternManager::AddObstacle(ObstacleType type, float x, float z) {
+	// 曲がり角前後には通常の障害物を置かない。
+	const float absoluteDistance = PrototypeCourse::runDistance + z;
+	for (float center : platformCenters_) { if (std::abs(absoluteDistance - center) < kPlatformClearance) { return; } }
+	if (PrototypeCourse::IsNearTurn(absoluteDistance, 16.0f)) { return; }
 	auto obstacle = std::make_unique<Obstacle>();
 	obstacle->Initialize(object3dCommon_, { x, ObstacleY(type), z }, type);
 	obstacle->Update();
@@ -173,6 +292,7 @@ void CoursePatternManager::AddObstacle(ObstacleType type, float x, float z) {
 }
 // アイテムは障害物の奥に置くことが多いので、障害物の奥に置く場合はzを少し大きめにする。
 void CoursePatternManager::AddItem(ItemType type, int laneIndex, float z) {
+	for (float center : platformCenters_) { if (std::abs(PrototypeCourse::runDistance + z - center) < kPlatformClearance) { return; } }
 	auto item = std::make_unique<Item>();
 	item->Initialize(object3dCommon_, type, { kLanePositions[laneIndex], type == ItemType::HealOhuda ? kOfudaY : kSoulY, z });
 	items_.push_back(std::move(item));
@@ -227,4 +347,10 @@ void CoursePatternManager::RemovePassedObjects(float cameraZ) {
 	};
 	obstacles_.erase(std::remove_if(obstacles_.begin(), obstacles_.end(), removeObstacle), obstacles_.end());
 	items_.erase(std::remove_if(items_.begin(), items_.end(), removeItem), items_.end());
+	platforms_.erase(std::remove_if(platforms_.begin(), platforms_.end(), [border](const Platform& platform) {
+		return platform.object->GetTranslate().z + platform.halfLength < border;
+	}), platforms_.end());
+	platformCenters_.erase(std::remove_if(platformCenters_.begin(), platformCenters_.end(), [](float center) {
+		return center < PrototypeCourse::runDistance - 40.0f;
+	}), platformCenters_.end());
 }

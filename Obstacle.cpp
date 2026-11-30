@@ -99,6 +99,10 @@ void Obstacle::Update() {
 	object3d_->Update();
 }
 
+void Obstacle::UpdateTransformOnly() {
+	object3d_->Update();
+}
+
 void Obstacle::Draw() {
 	object3d_->Draw();
 }

@@ -20,7 +20,7 @@ constexpr float kMaxSpirit = 100.0f;
 constexpr float kSpiritDrainPerSecond = 6.0f;
 constexpr float kCollisionSpiritDamage = 35.0f;
 // 配置確認用の無敵を解除し、障害物・霊力切れのダメージを有効にする。
-constexpr bool kTemporaryNoDamageForLayoutEditing = true;
+constexpr bool kTemporaryNoDamageForLayoutEditing = false;
 constexpr float kGroundY = 0.0f;
 constexpr float kJumpVelocity = 0.22f;
 constexpr float kGravity = 0.012f;
@@ -44,6 +44,7 @@ void Player::Initialize(Object3dCommon* object3dCommon, Input* input) {
 	isGrounded_ = true;
 	object3d_ = std::make_unique<Object3d>();
 	object3d_->Initialize(object3dCommon);
+	object3d_->SetPrototypePlayer(true);
 	// run.glbには忍者のモデルと、アニメーション用の骨が含まれている。
 	object3d_->SetModel("Player/run.glb");
 	object3d_->SetScale({ 0.46f, 0.46f, 0.46f });
@@ -58,7 +59,7 @@ void Player::Finalize() {
 }
 
 // プレイヤーの更新処理
-void Player::Update() {
+void Player::Update(float supportHeight) {
 	// 無敵状態の処理
 	if (invincibleTimer_ > 0) {
 		--invincibleTimer_;
@@ -99,15 +100,20 @@ void Player::Update() {
 	laneIndex_ = std::clamp(laneIndex_, 0, kLaneCount - 1);
 
 	// 地上でSPACEを押したときだけジャンプする。
+	if (isGrounded_ && position.y > supportHeight + 0.01f) {
+		isGrounded_ = false;
+	}
 	if (acceptInput && triggerJump && isGrounded_) {
 		verticalVelocity_ = kJumpVelocity;
 		isGrounded_ = false;
 	}
 	if (!isGrounded_) {
+		const float previousY = position.y;
 		position.y += verticalVelocity_;
 		verticalVelocity_ -= kGravity;
-		if (position.y <= kGroundY) {
-			position.y = kGroundY;
+		const float landingY = previousY >= supportHeight ? supportHeight : kGroundY;
+		if (verticalVelocity_ <= 0.0f && position.y <= landingY) {
+			position.y = landingY;
 			verticalVelocity_ = 0.0f;
 			isGrounded_ = true;
 		}
@@ -197,11 +203,7 @@ void Player::DrawImGuiContent() {
 #ifdef USE_IMGUI
 	Math::Vector3 position = object3d_->GetTranslate();
 	ImGui::Text("Position X: %.2f", position.x);
-	bool positionChanged = ImGui::DragFloat("Position Y", &position.y, 0.1f);
-	positionChanged |= ImGui::DragFloat("Position Z", &position.z, 0.1f);
-	if (positionChanged) {
-		object3d_->SetTranslate(position);
-	}
+	ImGui::Text("Position Y / Z: %.2f / %.2f (physics controlled)", position.y, position.z);
 	ImGui::Combo("Target Lane", &laneIndex_, "Left\0Center\0Right\0");
 	ImGui::Text("Target X: %.2f", kLanePositions[laneIndex_]);
 	ImGui::Text("Invincible: %s", IsInvincible() ? "true" : "false");
@@ -237,10 +239,10 @@ void Player::DrawImGuiContent() {
 		light.ambientIntensity = std::clamp(light.ambientIntensity, 0.0f, 1.0f);
 	}
 	if (ImGui::Button("Reset Player Lighting")) {
-		light.color = { 1.0f, 1.0f, 1.0f, 1.0f };
-		light.direction = { 0.5f, -1.0f, 0.5f };
-		light.intensity = 1.0f;
-		light.ambientIntensity = 0.25f;
+		light.color = { 0.48f, 0.60f, 0.82f, 1.0f };
+		light.direction = { 0.35f, -1.0f, 0.20f };
+		light.intensity = 0.58f;
+		light.ambientIntensity = 0.08f;
 	}
 
 	if (ImGui::DragFloat("Lane Move Speed", &moveSpeed_, 0.01f, 0.01f, 1.0f)) {

@@ -1,4 +1,5 @@
 #include "ParticleManager.h"
+#include "PrototypeCourse.h"
 
 #include "DirectXCommon.h"
 #include "SrvManager.h"
@@ -209,10 +210,23 @@ void ParticleManager::Update(const Math::Matrix4x4& viewProjectionMatrix)
                 // ==============================
                 // World行列作成
                 // ==============================
+                Math::Vector3 particleRotation = particle.transform.rotate;
+                Math::Vector3 particlePosition = PrototypeCourse::Map(particle.transform.translate);
+                if (name == "fog" && PrototypeCourse::enabled) {
+                    // 霧はカメラの回転に合わせ、奥の直角コースへ先に折れないようにする。
+                    const float heading = PrototypeCourse::CameraHeading();
+                    const float x = particle.transform.translate.x;
+                    const float z = particle.transform.translate.z;
+                    particlePosition = { std::cos(heading) * x + std::sin(heading) * z,
+                        particle.transform.translate.y, -std::sin(heading) * x + std::cos(heading) * z };
+                    particleRotation.y += heading;
+                } else {
+                    particleRotation.y += PrototypeCourse::ObjectHeading(particle.transform.translate.z);
+                }
                 Math::Matrix4x4 worldMatrix = Math::MakeAffineMatrix(
                     particle.transform.scale,
-                    particle.transform.rotate,
-                    particle.transform.translate
+                    particleRotation,
+                    particlePosition
                 );
 
                 // ==============================

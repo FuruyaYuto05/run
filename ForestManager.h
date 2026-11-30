@@ -13,6 +13,7 @@ public:
 	void Initialize(Object3dCommon* object3dCommon);
 	void Finalize();
 	void Update(float cameraZ, float moveSpeed, float runDistance);
+	void UpdateTransformOnly();
 	void Draw();
 	void DrawImGui(float runDistance, float cameraZ);
 
@@ -35,8 +36,11 @@ private:
 
 	std::vector<Tree> trees_;
 	std::vector<VillageBuilding> villageBuildings_;
+	std::vector<std::unique_ptr<Object3d>> cornerBuildings_;
 	std::unique_ptr<Object3d> villageTorii_;
 	bool villageStarted_ = false;
+	bool villagePreview_ = false;
+	float lastRunDistance_ = 0.0f;
 	// ImGuiから即時調整する背景配置パラメーター。
 	float treeScale_ = 0.25f;
 	float treeSideMin_ = 3.803f;

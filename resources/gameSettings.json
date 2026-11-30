@@ -1,4 +1,11 @@
 {
+  "course": {
+    "segments": [
+      { "type": "straight", "minLength": 80.0, "maxLength": 140.0 },
+      { "type": "right" },
+      { "type": "straight" }
+    ]
+  },
   "forest": {
     "treeScale": 0.25,
     "treeSideMin": 3.803,
@@ -14,6 +21,8 @@
   },
   "spawn": {
     "logSideX": 4.2,
+    "platformMinInterval": 65.0,
+    "platformMaxInterval": 100.0,
     "soulPair":      { "weight": 10, "advance": 11, "obstacleOffset": 0.0, "itemOffset": 2.0, "itemCount": 2, "itemSpacing": 2.25 },
     "lanternDetour": { "weight": 70, "advance": 14, "obstacleOffset": 3.5, "itemOffset": 6.0, "itemCount": 2, "itemSpacing": 2.25 },
     "logReward":     { "weight":  7, "advance": 19, "obstacleOffset": 3.5, "itemOffset": 6.2, "itemCount": 5, "itemSpacing": 2.25 },

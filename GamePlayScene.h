@@ -58,6 +58,7 @@ private:
 	void UpdateGameplayParticles();
 	void UpdateOpeningParticles();
 	void DrawDebugToolbar();
+	void ApplyGameplayCamera();
 	float NextDeathHandRandom01();
 
 	Object3dCommon* object3dCommon_ = nullptr;
@@ -79,6 +80,7 @@ private:
 	std::unique_ptr<Sprite> spiritGaugeFillSprite_;
 	std::unique_ptr<Sprite> nightTintSprite_;
 	std::unique_ptr<Sprite> returnTitleSprite_;
+	std::vector<std::unique_ptr<Sprite>> prototypeTurnCue_;
 	std::vector<std::unique_ptr<Sprite>> scoreDigitSprites_;
 	std::unique_ptr<Sprite> gameOverTintSprite_;
 	std::unique_ptr<Sprite> gameOverFadeSprite_;
@@ -104,6 +106,10 @@ private:
 	bool sceneRevealActive_ = true;
 	bool tutorialActive_ = true;
 	bool debugPaused_ = false;
+	Math::Vector3 gameplayCameraOffset_{ 0.0f, 4.0f, -10.0f };
+	Math::Vector3 gameplayCameraRotation_{ 0.3f, 0.0f, 0.0f };
+	bool prototypeTurnChecked_ = false;
+	bool prototypeApproachChecked_ = false;
 	int soulCollectedCount_ = 0;
 	int score_ = 0;
 	GameOverPhase gameOverPhase_ = GameOverPhase::None;

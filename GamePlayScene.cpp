@@ -15,6 +15,8 @@
 #include "ForestManager.h"
 #include "ParticleManager.h"
 #include "DebugLayout.h"
+#include "PrototypeCourse.h"
+#include "GameSettings.h"
 #include "AchievementManager.h"
 #include "GameOverScene.h"
 #include "TitleScene.h"
@@ -126,6 +128,13 @@ GamePlayScene::GamePlayScene() = default;
 GamePlayScene::~GamePlayScene() = default;
 
 void GamePlayScene::Initialize() {
+	GameSettings courseSettings;
+	std::string courseSettingsError;
+	LoadGameSettings(courseSettings, courseSettingsError);
+	// 曲がり角は必要な分を先読みし、同じ結果を描画・灯籠・判定で共有する。
+	PrototypeCourse::Initialize(courseSettings.prototypeTurnMin, courseSettings.prototypeTurnMax);
+	prototypeTurnChecked_ = false;
+	prototypeApproachChecked_ = false;
 	// ゲームで使用する画像・カメラを準備する。
 	object3dCommon_ = Object3dCommon::GetInstance();
 	// 仮背景として、祟りの雰囲気に合う暗い夜色にする。
@@ -142,6 +151,17 @@ void GamePlayScene::Initialize() {
 	TextureManager::GetInstance()->LoadTexture("resources/forTitle.png");
 	TextureManager::GetInstance()->LoadTexture("resources/number.png");
 	TextureManager::GetInstance()->LoadTexture("resources/human/white.png");
+	// 右折地点へ近づいた時だけ表示する仮の矢印。
+	for (int i = 0; i < 3; ++i) {
+		auto cue = std::make_unique<Sprite>();
+		cue->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
+		cue->SetPosition(i == 0 ? Math::Vector2{ 640.0f, 150.0f } : (i == 1 ? Math::Vector2{ 680.0f, 141.0f } : Math::Vector2{ 680.0f, 159.0f }));
+		cue->SetSize(i == 0 ? Math::Vector2{ 90.0f, 10.0f } : Math::Vector2{ 34.0f, 10.0f });
+		cue->SetRotation({ 0.0f, 0.0f, i == 0 ? 0.0f : (i == 1 ? 0.785398f : -0.785398f) });
+		cue->SetColor({ 1.0f, 0.75f, 0.22f, 0.9f });
+		cue->Update();
+		prototypeTurnCue_.push_back(std::move(cue));
+	}
 	camera_ = std::make_unique<Camera>();
 	#ifdef USE_IMGUI
 	// デバッグハブでは中央のビューポートの縦横比で描画する。
@@ -174,6 +194,12 @@ void GamePlayScene::Initialize() {
 	ModelManager::GetInstance()->LoadModel("healOhuda.obj");
 	ModelManager::GetInstance()->LoadModel("tree.obj");
 	ModelManager::GetInstance()->LoadModel("building/k_machiya_a.glb");
+	ModelManager::GetInstance()->LoadModel("building/k_hei.glb");
+	ModelManager::GetInstance()->LoadModel("building/yn_nature_log.glb");
+	ModelManager::GetInstance()->LoadModel("building/yn_nature_cedar.glb");
+	ModelManager::GetInstance()->LoadModel("building/yn_trail_plaza.glb");
+	ModelManager::GetInstance()->LoadModel("building/yn_terrain_hollow.glb");
+	ModelManager::GetInstance()->LoadModel("building/k_ryu_samon.glb");
 	ModelManager::GetInstance()->LoadModel("building/k_minato_banya.glb");
 	ModelManager::GetInstance()->LoadModel("building/k_v_ne_torii.glb");
 	animatedModel_ = ModelManager::GetInstance()->FindModel("Player/run.glb");
@@ -223,6 +249,7 @@ void GamePlayScene::Initialize() {
 }
 
 void GamePlayScene::Finalize() {
+	PrototypeCourse::enabled = false;
 	// シーンで生成したオブジェクトと音声を解放する。
 	player_->Finalize();
 	courseManager_->Finalize();
@@ -244,6 +271,7 @@ void GamePlayScene::Finalize() {
 	spiritGaugeFillSprite_.reset();
 	nightTintSprite_.reset();
 	returnTitleSprite_.reset();
+	prototypeTurnCue_.clear();
 	scoreDigitSprites_.clear();
 	deathHandStamps_.clear();
 	gameOverTintSprite_.reset();
@@ -260,19 +288,12 @@ void GamePlayScene::Update() {
 	player_->DrawImGuiContent();
 	ImGui::SeparatorText("Camera");
 	ImGui::PushID("Camera");
-	Math::Vector3 cameraPosition = camera_->GetTranslate();
-	bool cameraChanged = ImGui::DragFloat3("Position", &cameraPosition.x, 0.1f);
-	Math::Vector3 cameraRotation = camera_->GetRotate();
-	cameraChanged |= ImGui::DragFloat3("Rotation", &cameraRotation.x, 0.01f);
-	if (cameraChanged) {
-		camera_->SetTranslate(cameraPosition);
-		camera_->SetRotate(cameraRotation);
-		camera_->Update();
-	}
+	ImGui::TextDisabled("Offsets follow the course direction; gameplay only.");
+	ImGui::DragFloat3("Position Offset", &gameplayCameraOffset_.x, 0.1f);
+	ImGui::DragFloat3("Rotation Offset (rad)", &gameplayCameraRotation_.x, 0.01f);
 	if (ImGui::Button("Reset Gameplay Camera")) {
-		camera_->SetTranslate(kGameplayCameraPosition);
-		camera_->SetRotate(kGameplayCameraRotation);
-		camera_->Update();
+		gameplayCameraOffset_ = kGameplayCameraPosition;
+		gameplayCameraRotation_ = kGameplayCameraRotation;
 	}
 	ImGui::PopID();
 	ParticleManager::GetInstance()->DrawImGuiContent();
@@ -280,6 +301,14 @@ void GamePlayScene::Update() {
 	courseManager_->DrawImGui();
 	forestManager_->DrawImGui(courseManager_->GetRunDistance(), camera_->GetTranslate().z);
 	if (debugPaused_) {
+		if (gameplayStarted_ && gameOverPhase_ == GameOverPhase::None) {
+			ApplyGameplayCamera();
+			player_->UpdateTransformOnly();
+			ghostObject_->Update();
+			courseManager_->UpdateTransformOnly();
+			coursePatternManager_->UpdateTransformOnly();
+			forestManager_->UpdateTransformOnly();
+		}
 		return;
 	}
 #endif
@@ -344,25 +373,51 @@ void GamePlayScene::Update() {
 		return;
 	}
 
+	// 論理座標は従来のレーンを維持し、描画座標とカメラを直角コースへ変換する。
+	PrototypeCourse::enabled = true;
+	if (PrototypeCourse::Advance(courseManager_->GetRunDistance())) {
+		prototypeTurnChecked_ = false;
+		prototypeApproachChecked_ = false;
+	}
+	const auto& turn = PrototypeCourse::CurrentTurn();
+	for (size_t i = 0; i < prototypeTurnCue_.size(); ++i) {
+		const float direction = static_cast<float>(turn.direction);
+		prototypeTurnCue_[i]->SetPosition({ 640.0f + (i == 0 ? 0.0f : 40.0f * direction),
+			i == 0 ? 150.0f : (i == 1 ? 141.0f : 159.0f) });
+		const float angle = i == 0 ? 0.0f : (i == 1 ? 0.785398f : -0.785398f);
+		prototypeTurnCue_[i]->SetRotation({ 0.0f, 0.0f, angle * direction });
+		prototypeTurnCue_[i]->Update();
+	}
+	ApplyGameplayCamera();
 	// カメラ・プレイヤー・コース・障害物を順番に更新する。
 	camera_->Update();
-	player_->Update();
+	player_->Update(coursePatternManager_->GetSupportHeight(player_->GetPosition()));
+	// 手前の灯籠列でも通過レーンを判定する。既存の無敵時間で二重被弾を防ぐ。
+	if (!prototypeApproachChecked_ && PrototypeCourse::runDistance >= turn.distance - PrototypeCourse::kTurnApproachOffset) {
+		prototypeApproachChecked_ = true;
+		if (player_->GetPosition().x * static_cast<float>(turn.direction) < 1.0f) { player_->OnCollision(); }
+	}
+	if (!prototypeTurnChecked_ && PrototypeCourse::runDistance >= turn.distance) {
+		prototypeTurnChecked_ = true;
+		// 曲がる側以外なら既存の被弾処理を呼ぶ。確認用無敵の設定は維持する。
+		if (player_->GetPosition().x * static_cast<float>(turn.direction) < 1.0f) { player_->OnCollision(); }
+	}
 	player_->UpdateSpirit(kDeltaTime);
 	if (player_->IsDead()) {
 		StartGameOverSequence();
 		return;
 	}
 	UpdateGhost();
-	courseManager_->Update(camera_->GetTranslate().z);
+	courseManager_->Update(kGameplayCameraPosition.z);
 	if (courseManager_->GetRunDistance() >= 10.0f) {
 		AchievementManager::GetInstance().Unlock(AchievementId::Run10Meters);
 	}
 	// 暫定スコア: 進んだ距離 1 ごとに1点、魂1個につき10点。
 	score_ = static_cast<int>(courseManager_->GetRunDistance()) + soulCollectedCount_ * 10;
 	UpdateScoreUi();
-	coursePatternManager_->Update(camera_->GetTranslate().z, courseManager_->GetMoveSpeed(), kDeltaTime);
+	coursePatternManager_->Update(kGameplayCameraPosition.z, courseManager_->GetMoveSpeed(), kDeltaTime);
 	forestManager_->Update(
-		camera_->GetTranslate().z, courseManager_->GetMoveSpeed(), courseManager_->GetRunDistance());
+		kGameplayCameraPosition.z, courseManager_->GetMoveSpeed(), courseManager_->GetRunDistance());
 	// 無敵中でなければ障害物との当たり判定を行う。
 	if (!player_->IsInvincible() && coursePatternManager_->CheckCollision(player_->GetPosition())) {
 		player_->OnCollision();
@@ -399,6 +454,16 @@ void GamePlayScene::Update() {
 	UpdateStartRunEffect();
 	UpdateSceneReveal();
 	UpdateGameplayParticles();
+}
+
+void GamePlayScene::ApplyGameplayCamera() {
+	const float heading = PrototypeCourse::CameraHeading();
+	const float sine = std::sin(heading);
+	const float cosine = std::cos(heading);
+	camera_->SetTranslate({ cosine * gameplayCameraOffset_.x + sine * gameplayCameraOffset_.z,
+		gameplayCameraOffset_.y, -sine * gameplayCameraOffset_.x + cosine * gameplayCameraOffset_.z });
+	camera_->SetRotate({ gameplayCameraRotation_.x, heading + gameplayCameraRotation_.y, gameplayCameraRotation_.z });
+	camera_->Update();
 }
 
 void GamePlayScene::DrawDebugToolbar() {
@@ -811,22 +876,24 @@ void GamePlayScene::UpdateGameOverSequence() {
 	gameOverPhaseTime_ += kDeltaTime;
 	float redAlpha = 0.0f;
 	float blackAlpha = 0.0f;
+	const float pathHeading = PrototypeCourse::CameraHeading();
+	const Math::Vector3 gameOverCamera = { -10.0f * std::sin(pathHeading), kGameplayCameraPosition.y, -10.0f * std::cos(pathHeading) };
 
 	switch (gameOverPhase_) {
 	case GameOverPhase::Impact: {
 		const float t = std::clamp(gameOverPhaseTime_ / kDeathImpactDuration, 0.0f, 1.0f);
 		const float shake = (1.0f - t) * 0.16f;
 		camera_->SetTranslate({
-			kGameplayCameraPosition.x + std::sin(gameOverPhaseTime_ * 85.0f) * shake,
-			kGameplayCameraPosition.y + std::cos(gameOverPhaseTime_ * 73.0f) * shake,
-			kGameplayCameraPosition.z,
+			gameOverCamera.x + std::sin(gameOverPhaseTime_ * 85.0f) * shake,
+			gameOverCamera.y + std::cos(gameOverPhaseTime_ * 73.0f) * shake,
+			gameOverCamera.z,
 		});
 		redAlpha = (1.0f - t) * 0.60f;
 		player_->UpdateTransformOnly();
 		if (t >= 1.0f) {
 			gameOverPhase_ = GameOverPhase::Falling;
 			gameOverPhaseTime_ = 0.0f;
-			camera_->SetTranslate(kGameplayCameraPosition);
+			camera_->SetTranslate(gameOverCamera);
 		}
 		break;
 	}
@@ -961,6 +1028,10 @@ void GamePlayScene::Draw() {
 			digit->Draw(commandList);
 		}
 		returnTitleSprite_->Draw(commandList);
+		const float remaining = PrototypeCourse::CurrentTurn().distance - courseManager_->GetRunDistance();
+		if (remaining > 0.0f && remaining <= 35.0f) {
+			for (const auto& cue : prototypeTurnCue_) { cue->Draw(commandList); }
+		}
 	}
 	if (tutorialActive_) {
 		tutorialSprite_->Draw(commandList);

@@ -14,7 +14,7 @@ public:
 
 	void Initialize(Object3dCommon* object3dCommon, Input* input);
 	void Finalize();
-	void Update();
+	void Update(float supportHeight = 0.0f);
 	void UpdateTransformOnly();
 	void BeginDeathAnimation();
 	void Draw();

@@ -94,6 +94,8 @@ private: // メンバ変数
     Camera* camera_ = nullptr;
 
     Math::Matrix4x4 localMatrix_ = Math::MakeIdentity4x4();
+	bool prototypePlayer_ = false;
+	bool prototypeCourseMapping_ = true;
 
     // 読み込んだモデルデータを保持する変数
     //ModelData modelData;
@@ -135,6 +137,8 @@ public:
     void SetRotate(const Math::Vector3& rotate) { transform.rotate = rotate; }
     void SetTranslate(const Math::Vector3& translate) { transform.translate = translate; }
     void SetLocalMatrix(const Math::Matrix4x4& localMatrix) { localMatrix_ = localMatrix; }
+	void SetPrototypePlayer(bool enabled) { prototypePlayer_ = enabled; }
+	void SetPrototypeCourseMapping(bool enabled) { prototypeCourseMapping_ = enabled; }
 
     // --- 追加：getter ---
     const Math::Vector3& GetScale() const { return transform.scale; }

@@ -19,6 +19,7 @@ public:
 	void Initialize(Object3dCommon* object3dCommon, const Math::Vector3& initialPosition, ObstacleType type);
 	void Finalize();
 	void Update();
+	void UpdateTransformOnly();
 	void Draw();
 
 	const Math::Vector3& GetPosition() const;

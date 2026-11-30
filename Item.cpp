@@ -65,6 +65,10 @@ void Item::Update(float deltaTime, float scrollSpeed) {
 	}
 }
 
+void Item::UpdateTransformOnly() {
+	object3d_->Update();
+}
+
 void Item::Draw() {
 	object3d_->Draw();
 }

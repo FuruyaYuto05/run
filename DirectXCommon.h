@@ -17,6 +17,7 @@
 class DirectXCommon
 {
 public:
+	~DirectXCommon();
 	void Initialize(WinApp* winApp);
 
 	static const uint32_t kMaxSRVCount;
@@ -92,6 +93,9 @@ public:
 	// デバッグ時に、ゲームを中央の小さなビューポートへ描くための設定。
 	void SetViewportAndScissor(float left, float top, float width, float height);
 	void ResetViewportAndScissor();
+	float GetPresentWaitMs() const { return presentWaitMs_; }
+	float GetFenceWaitMs() const { return fenceWaitMs_; }
+	float GetLimiterWaitMs() const { return limiterWaitMs_; }
 
 private:
 
@@ -138,6 +142,10 @@ private:
 
 	// --- FPS固定用の変数 ---
 	std::chrono::steady_clock::time_point reference_;
+	HANDLE fpsWaitTimer_ = nullptr;
+	float presentWaitMs_ = 0.0f;
+	float fenceWaitMs_ = 0.0f;
+	float limiterWaitMs_ = 0.0f;
 
 	D3D12_VIEWPORT viewport_;
 	D3D12_RECT scissorRect_;

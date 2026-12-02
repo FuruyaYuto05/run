@@ -93,7 +93,13 @@ void WinApp::Initialize()
 	Microsoft::WRL::ComPtr<ID3D12Debug1> debugController;
 	if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(debugController.GetAddressOf())))) {
 		debugController->EnableDebugLayer();
-		debugController->SetEnableGPUBasedValidation(TRUE);
+		// Keep validation on by default. Set this environment variable to 0 only
+		// when comparing Debug performance with GPU validation disabled.
+		wchar_t gpuValidationSetting[2] = {};
+		const DWORD settingLength = GetEnvironmentVariableW(
+			L"TATARIBASHIRI_GPU_VALIDATION", gpuValidationSetting, 2);
+		const bool disableGpuValidation = settingLength == 1 && gpuValidationSetting[0] == L'0';
+		debugController->SetEnableGPUBasedValidation(!disableGpuValidation);
 	}
 
 #endif // _DEBUG

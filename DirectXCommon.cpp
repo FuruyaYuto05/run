@@ -529,8 +529,19 @@ void DirectXCommon::InitializeDXC()
 	assert(SUCCEEDED(hr));
 }
 
+DirectXCommon::~DirectXCommon()
+{
+	if (fpsWaitTimer_) {
+		CloseHandle(fpsWaitTimer_);
+	}
+}
+
 void DirectXCommon::InitializeFixFPS()
 {
+	// High-resolution timers avoid the large oversleep of a normal sleep_for.
+	// On systems that do not support them, the final yield loop is the fallback.
+	fpsWaitTimer_ = CreateWaitableTimerExW(
+		nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 	// 現在時間を記録する
 	reference_ = std::chrono::steady_clock::now();
 }
@@ -550,14 +561,21 @@ void DirectXCommon::UpdateFixFPS()
 	// 経過時間をマイクロ秒で取得
 	const std::chrono::microseconds elapsed = std::chrono::duration_cast<std::chrono::microseconds>(now - reference_);
 
-	// 経過時間が短すぎた場合は、その差分だけスリープする
-	// kMinTime を使用
+	// Wait efficiently until just before the deadline, then yield for the final
+	// short interval. This prevents coarse scheduler sleeps from reducing FPS.
 	if (elapsed < kMinTime) {
-		// 待機が必要な時間を計算
-		const std::chrono::microseconds sleepTime = kMinTime - elapsed;
-
-		// 待機 (マイクロ秒単位でのスリープ)
-		std::this_thread::sleep_for(sleepTime);
+		constexpr auto kYieldMargin = std::chrono::microseconds(500);
+		const auto remaining = kMinTime - elapsed;
+		if (fpsWaitTimer_ && remaining > kYieldMargin) {
+			LARGE_INTEGER dueTime{};
+			dueTime.QuadPart = -10LL * (remaining - kYieldMargin).count();
+			if (SetWaitableTimer(fpsWaitTimer_, &dueTime, 0, nullptr, nullptr, FALSE)) {
+				WaitForSingleObject(fpsWaitTimer_, INFINITE);
+			}
+		}
+		while (std::chrono::steady_clock::now() - reference_ < kMinTime) {
+			std::this_thread::yield();
+		}
 	}
 
 	// 次のフレームのための基準時間を更新
@@ -707,8 +725,10 @@ void DirectXCommon::PostDraw()
 	commandQueue_->ExecuteCommandLists(1, commandLists);
 
 	// 4. バックバッファとフロントバッファを入れ替え (Present)
+	const auto presentStart = std::chrono::steady_clock::now();
 	hr = swapChain_->Present(1, 0);
 	assert(SUCCEEDED(hr));
+	const auto presentEnd = std::chrono::steady_clock::now();
 
 	// 5. FenceによるGPU同期処理 (次のフレームの描画を待機)
 	fenceValue_++;
@@ -721,8 +741,18 @@ void DirectXCommon::PostDraw()
 		WaitForSingleObject(fenceEvent_, INFINITE);
 	}
 
+	const auto fenceEnd = std::chrono::steady_clock::now();
 	// FPS固定
 	UpdateFixFPS();
+	const auto limiterEnd = std::chrono::steady_clock::now();
+	const auto milliseconds = [](auto duration) {
+		return std::chrono::duration<float, std::milli>(duration).count();
+	};
+	// A short moving average keeps the debugger display readable.
+	constexpr float smoothing = 0.05f;
+	presentWaitMs_ += (milliseconds(presentEnd - presentStart) - presentWaitMs_) * smoothing;
+	fenceWaitMs_ += (milliseconds(fenceEnd - presentEnd) - fenceWaitMs_) * smoothing;
+	limiterWaitMs_ += (milliseconds(limiterEnd - fenceEnd) - limiterWaitMs_) * smoothing;
 
 
 }

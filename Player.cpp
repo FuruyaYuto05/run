@@ -20,7 +20,7 @@ constexpr float kMaxSpirit = 100.0f;
 constexpr float kSpiritDrainPerSecond = 6.0f;
 constexpr float kCollisionSpiritDamage = 35.0f;
 // 配置確認用の無敵を解除し、障害物・霊力切れのダメージを有効にする。
-constexpr bool kTemporaryNoDamageForLayoutEditing = true;
+constexpr bool kTemporaryNoDamageForLayoutEditing = false;
 constexpr float kGroundY = 0.0f;
 constexpr float kJumpVelocity = 0.22f;
 constexpr float kGravity = 0.012f;

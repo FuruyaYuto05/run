@@ -248,6 +248,11 @@ void GamePlayScene::Update() {
 	// 中央をゲーム画面として残し、調整項目は外周の固定パネルにまとめる。
 	DrawDebugToolbar();
 	DebugLayout::BeginPanel("Inspector", DebugLayout::Panel::Right);
+	ImGui::SeparatorText("Frame Timing (CPU)");
+	const DirectXCommon* timing = object3dCommon_->GetDxCommon();
+	ImGui::Text("Present wait: %.2f ms", timing->GetPresentWaitMs());
+	ImGui::Text("Fence wait: %.2f ms", timing->GetFenceWaitMs());
+	ImGui::Text("FPS limiter: %.2f ms", timing->GetLimiterWaitMs());
 	ImGui::SeparatorText("Player");
 	player_->DrawImGuiContent();
 	ImGui::SeparatorText("Camera");

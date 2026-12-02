@@ -395,12 +395,12 @@ void GamePlayScene::Update() {
 	// 手前の灯籠列でも通過レーンを判定する。既存の無敵時間で二重被弾を防ぐ。
 	if (!prototypeApproachChecked_ && PrototypeCourse::runDistance >= turn.distance - PrototypeCourse::kTurnApproachOffset) {
 		prototypeApproachChecked_ = true;
-		if (player_->GetPosition().x * static_cast<float>(turn.direction) < 1.0f) { player_->OnCollision(); }
+		if (!PrototypeCourse::IsTrialTurn(turn) && player_->GetPosition().x * static_cast<float>(turn.direction) < 1.0f) { player_->OnCollision(); }
 	}
 	if (!prototypeTurnChecked_ && PrototypeCourse::runDistance >= turn.distance) {
 		prototypeTurnChecked_ = true;
 		// 曲がる側以外なら既存の被弾処理を呼ぶ。確認用無敵の設定は維持する。
-		if (player_->GetPosition().x * static_cast<float>(turn.direction) < 1.0f) { player_->OnCollision(); }
+		if (!PrototypeCourse::IsTrialTurn(turn) && player_->GetPosition().x * static_cast<float>(turn.direction) < 1.0f) { player_->OnCollision(); }
 	}
 	player_->UpdateSpirit(kDeltaTime);
 	if (player_->IsDead()) {
@@ -1029,7 +1029,7 @@ void GamePlayScene::Draw() {
 		}
 		returnTitleSprite_->Draw(commandList);
 		const float remaining = PrototypeCourse::CurrentTurn().distance - courseManager_->GetRunDistance();
-		if (remaining > 0.0f && remaining <= 35.0f) {
+		if (!PrototypeCourse::IsTrialTurn(PrototypeCourse::CurrentTurn()) && remaining > 0.0f && remaining <= 35.0f) {
 			for (const auto& cue : prototypeTurnCue_) { cue->Draw(commandList); }
 		}
 	}

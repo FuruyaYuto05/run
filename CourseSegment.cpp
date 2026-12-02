@@ -1,6 +1,7 @@
 #include "CourseSegment.h"
 #include "Object3d.h"
 #include "Object3dCommon.h"
+#include "PrototypeCourse.h"
 
 namespace {
 // 森は草地、村は砂紋の床を参道の両側に敷く。
@@ -52,7 +53,18 @@ void CourseSegment::Update() {
 }
 
 void CourseSegment::Draw() {
-	for (const auto& ground : forestGround_) { ground->Draw(); }
+	// 円弧では横長の草地を一枚ずつ回すと重なりが蛇腹状に見える。
+	// その区間は曲線用の連続した下地を使い、短冊状の草地を描かない。
+	bool trialCurveGround = false;
+	if (forest_ && PrototypeCourse::enabled && !PrototypeCourse::turns.empty()) {
+		const float absoluteZ = PrototypeCourse::runDistance + object3d_->GetTranslate().z;
+		const float start = PrototypeCourse::turns.front().distance;
+		trialCurveGround = absoluteZ >= start - 8.0f &&
+			absoluteZ <= start + PrototypeCourse::kTrialCurveLength + 8.0f;
+	}
+	if (!trialCurveGround) {
+		for (const auto& ground : forestGround_) { ground->Draw(); }
+	}
 	object3d_->Draw();
 }
 

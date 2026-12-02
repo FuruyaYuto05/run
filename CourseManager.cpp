@@ -26,6 +26,9 @@ constexpr float kFirstCourseSegmentZ = 5.0f;
 constexpr float kCornerGrassScale = 6.25f;
 constexpr float kCornerGrassHeight = -0.08f;
 constexpr float kCornerVillageGroundHeight = -0.18f;
+// カーブの内外と両端を覆う、平らな一枚の草地。
+constexpr float kTrialCurveGroundScale = 12.0f;
+constexpr float kTrialCurveGroundThicknessScale = 0.02f;
 constexpr float kDeltaTime = 1.0f / 60.0f;
 // 10秒ごとに少しずつ速くし、序盤から緊張感を上げる。
 constexpr float kSpeedUpIntervalSeconds = 10.0f;
@@ -134,12 +137,19 @@ void CourseManager::Update(float cameraZ, bool recycleSegments) {
 			{
 				const auto origin = PrototypeCourse::Center(PrototypeCourse::runDistance);
 				auto& ground = cornerForestGrounds_[i];
+				const bool trialCurve = forest && PrototypeCourse::IsTrialTurn(*turn);
 				ground->SetModel(forest ? "building/yn_terrain_hollow.glb" : "building/k_ryu_samon.glb");
 				auto& light = ground->GetDirectionalLight();
 				light.color = forest ? Math::Vector4{ 0.72f, 0.85f, 0.68f, 1.0f } : Math::Vector4{ 0.48f, 0.60f, 0.82f, 1.0f };
 				light.intensity = forest ? 0.70f : 0.58f;
 				light.ambientIntensity = forest ? 0.20f : 0.08f;
-				ground->SetTranslate({ turn->x - origin.x, forest ? kCornerGrassHeight : kCornerVillageGroundHeight, turn->z - origin.z });
+				const auto center = trialCurve
+					? PrototypeCourse::Center(turn->distance + PrototypeCourse::kTrialCurveLength * 0.5f)
+					: Math::Vector3{ turn->x, 0.0f, turn->z };
+				ground->SetScale(trialCurve
+					? Math::Vector3{ kTrialCurveGroundScale, kTrialCurveGroundThicknessScale, kTrialCurveGroundScale }
+					: Math::Vector3{ kCornerGrassScale, 1.0f, kCornerGrassScale });
+				ground->SetTranslate({ center.x - origin.x, forest ? kCornerGrassHeight : kCornerVillageGroundHeight, center.z - origin.z });
 				ground->SetRotate({ 0.0f, turn->headingBefore, 0.0f });
 				ground->Update();
 			}
@@ -164,7 +174,7 @@ void CourseManager::Draw() {
 			const auto* turn = PrototypeCourse::TurnAt(i);
 			if (turn && std::abs(turn->distance - PrototypeCourse::runDistance) < 65.0f) {
 				cornerForestGrounds_[i]->Draw();
-				cornerFloors_[i]->Draw();
+				if (!PrototypeCourse::IsTrialTurn(*turn)) { cornerFloors_[i]->Draw(); }
 			}
 		}
 	}

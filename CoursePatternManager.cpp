@@ -133,7 +133,8 @@ void CoursePatternManager::Draw() {
 	}
 	for (const auto& indicator : turnIndicators_) {
 		const float z = indicator.object->GetPosition().z;
-		if (z >= -14.0f && z <= kKeepAheadDistance) { indicator.object->Draw(); }
+		const auto* turn = PrototypeCourse::TurnAt(indicator.turnSlot);
+		if (turn && !PrototypeCourse::IsTrialTurn(*turn) && z >= -14.0f && z <= kKeepAheadDistance) { indicator.object->Draw(); }
 	}
 	for (const auto& obstacle : obstacles_) {
 		obstacle->Draw();
@@ -235,7 +236,7 @@ void CoursePatternManager::AppendPattern() {
 	nextPatternZ_ += config.advance;
 	previousPattern_ = pattern;
 }
-
+// コースパターンを追加する際に、障害物の奥にプラットフォームを置く場合がある
 bool CoursePatternManager::TryAppendPlatform(float z) {
 	const float absolute = PrototypeCourse::runDistance + z;
 	const PlatformKind& kind = absolute < settings_.villageStart ? kForestPlatform : kVillagePlatform;

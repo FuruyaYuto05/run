@@ -17,6 +17,7 @@
 class DirectXCommon
 {
 public:
+	~DirectXCommon();
 	void Initialize(WinApp* winApp);
 
 	static const uint32_t kMaxSRVCount;
@@ -138,6 +139,7 @@ private:
 
 	// --- FPS固定用の変数 ---
 	std::chrono::steady_clock::time_point reference_;
+	HANDLE fpsWaitTimer_ = nullptr;
 
 	D3D12_VIEWPORT viewport_;
 	D3D12_RECT scissorRect_;

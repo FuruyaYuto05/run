@@ -529,8 +529,19 @@ void DirectXCommon::InitializeDXC()
 	assert(SUCCEEDED(hr));
 }
 
+DirectXCommon::~DirectXCommon()
+{
+	if (fpsWaitTimer_) {
+		CloseHandle(fpsWaitTimer_);
+	}
+}
+
 void DirectXCommon::InitializeFixFPS()
 {
+	// 高精度タイマーで通常のsleepによる待ちすぎを抑える。
+	// 使用できない環境では末尾のyieldで待機する。
+	fpsWaitTimer_ = CreateWaitableTimerExW(
+		nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 	// 現在時間を記録する
 	reference_ = std::chrono::steady_clock::now();
 }
@@ -550,14 +561,20 @@ void DirectXCommon::UpdateFixFPS()
 	// 経過時間をマイクロ秒で取得
 	const std::chrono::microseconds elapsed = std::chrono::duration_cast<std::chrono::microseconds>(now - reference_);
 
-	// 経過時間が短すぎた場合は、その差分だけスリープする
-	// kMinTime を使用
+	// 目標時刻の直前まではタイマーで待ち、残りは細かく待機する。
 	if (elapsed < kMinTime) {
-		// 待機が必要な時間を計算
-		const std::chrono::microseconds sleepTime = kMinTime - elapsed;
-
-		// 待機 (マイクロ秒単位でのスリープ)
-		std::this_thread::sleep_for(sleepTime);
+		constexpr auto kYieldMargin = std::chrono::microseconds(500);
+		const auto remaining = kMinTime - elapsed;
+		if (fpsWaitTimer_ && remaining > kYieldMargin) {
+			LARGE_INTEGER dueTime{};
+			dueTime.QuadPart = -10LL * (remaining - kYieldMargin).count();
+			if (SetWaitableTimer(fpsWaitTimer_, &dueTime, 0, nullptr, nullptr, FALSE)) {
+				WaitForSingleObject(fpsWaitTimer_, INFINITE);
+			}
+		}
+		while (std::chrono::steady_clock::now() - reference_ < kMinTime) {
+			std::this_thread::yield();
+		}
 	}
 
 	// 次のフレームのための基準時間を更新

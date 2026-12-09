@@ -34,6 +34,8 @@
 
 namespace {
 constexpr float kDeltaTime = 1.0f / 60.0f;
+// スライディングのアニメーションと、ジャンプできない時間を同じ倍率で短縮する。
+constexpr float kSlidePlaybackSpeed = 1.5f;
 constexpr float kOpeningHoldDuration = 0.85f;
 constexpr float kOpeningMoveDuration = 2.80f;
 constexpr float kPi = 3.1415927f;
@@ -84,6 +86,17 @@ constexpr int kDeathHandColumns = 6;
 constexpr int kDeathHandRows = 4;
 constexpr int kDeathHandCount = kDeathHandColumns * kDeathHandRows;
 
+// スライディングの前進はコース側が担当するため、腰の前方移動だけを除く。
+// Mixamo由来のこのモデルでは腰のローカルYが前後、Zが上下に相当する。
+void RemoveSlideForwardRootMotion(Animation& animation) {
+	auto hips = animation.nodeAnimations.find("mixamorig:Hips");
+	if (hips == animation.nodeAnimations.end() || hips->second.translate.empty()) { return; }
+	const float initialForward = hips->second.translate.front().value.y;
+	for (auto& keyframe : hips->second.translate) {
+		keyframe.value.y = initialForward;
+	}
+}
+
 using Math::SmoothStep;
 
 // 単色の画面効果は、白い画像を色・位置・大きさで使い分ける。
@@ -131,10 +144,8 @@ void GamePlayScene::Initialize() {
 	GameSettings courseSettings;
 	std::string courseSettingsError;
 	LoadGameSettings(courseSettings, courseSettingsError);
-	// 曲がり角は必要な分を先読みし、同じ結果を描画・灯籠・判定で共有する。
+	// カーブは必要な分を先読みし、描画とカメラで共有する。
 	PrototypeCourse::Initialize(courseSettings.prototypeTurnMin, courseSettings.prototypeTurnMax);
-	prototypeTurnChecked_ = false;
-	prototypeApproachChecked_ = false;
 	// ゲームで使用する画像・カメラを準備する。
 	object3dCommon_ = Object3dCommon::GetInstance();
 	// 仮背景として、祟りの雰囲気に合う暗い夜色にする。
@@ -151,17 +162,6 @@ void GamePlayScene::Initialize() {
 	TextureManager::GetInstance()->LoadTexture("resources/forTitle.png");
 	TextureManager::GetInstance()->LoadTexture("resources/number.png");
 	TextureManager::GetInstance()->LoadTexture("resources/human/white.png");
-	// 右折地点へ近づいた時だけ表示する仮の矢印。
-	for (int i = 0; i < 3; ++i) {
-		auto cue = std::make_unique<Sprite>();
-		cue->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-		cue->SetPosition(i == 0 ? Math::Vector2{ 640.0f, 150.0f } : (i == 1 ? Math::Vector2{ 680.0f, 141.0f } : Math::Vector2{ 680.0f, 159.0f }));
-		cue->SetSize(i == 0 ? Math::Vector2{ 90.0f, 10.0f } : Math::Vector2{ 34.0f, 10.0f });
-		cue->SetRotation({ 0.0f, 0.0f, i == 0 ? 0.0f : (i == 1 ? 0.785398f : -0.785398f) });
-		cue->SetColor({ 1.0f, 0.75f, 0.22f, 0.9f });
-		cue->Update();
-		prototypeTurnCue_.push_back(std::move(cue));
-	}
 	camera_ = std::make_unique<Camera>();
 	#ifdef USE_IMGUI
 	// デバッグハブでは中央のビューポートの縦横比で描画する。
@@ -190,6 +190,8 @@ void GamePlayScene::Initialize() {
 	ModelManager::GetInstance()->LoadModel("road.obj");
 	ModelManager::GetInstance()->LoadModel("building/k_ryu_shizumi_tourou.glb");
 	ModelManager::GetInstance()->LoadModel("maruta.obj");
+	ModelManager::GetInstance()->LoadModel("building/horse_walk.glb");
+	ModelManager::GetInstance()->LoadModel("building/rope_barrier.glb");
 	ModelManager::GetInstance()->LoadModel("miniSoul.obj");
 	ModelManager::GetInstance()->LoadModel("healOhuda.obj");
 	ModelManager::GetInstance()->LoadModel("tree.obj");
@@ -224,6 +226,9 @@ void GamePlayScene::Initialize() {
 	forestManager_->Initialize(object3dCommon_);
 	animation_ = LoadAnimationFile("resources/Player", "run.glb", "Armature|mixamo.com|Layer0");
 	jumpAnimation_ = LoadAnimationFile("resources/Player", "jump.glb", "Armature|mixamo.com|Layer0.001");
+	slideAnimation_ = LoadAnimationFile("resources/Player", "sliding.glb");
+	RemoveSlideForwardRootMotion(slideAnimation_);
+	player_->SetSlideDuration(slideAnimation_.duration / kSlidePlaybackSpeed);
 	deathAnimation_ = LoadAnimationFile("resources/Player", "death.glb", "Armature|mixamo.com|Layer0.002");
 	ghostAnimation_ = LoadAnimationFile("resources", "Ghost.gltf", "Fast_Flying");
 	// 演出中に描画できるよう、各3Dオブジェクトの行列だけ先に作る。
@@ -271,7 +276,6 @@ void GamePlayScene::Finalize() {
 	spiritGaugeFillSprite_.reset();
 	nightTintSprite_.reset();
 	returnTitleSprite_.reset();
-	prototypeTurnCue_.clear();
 	scoreDigitSprites_.clear();
 	deathHandStamps_.clear();
 	gameOverTintSprite_.reset();
@@ -322,7 +326,7 @@ void GamePlayScene::Update() {
 		ParticleManager::GetInstance()->Update(camera_->GetViewProjectionMatrix());
 		return;
 	}
-	// 空中ではジャンプモーションを一度再生し、着地したら走行に戻す。
+	// ジャンプ・スライディング中は一度再生し、終了後は走行に戻る。
 	if (animatedModel_) {
 		const bool jumping = !player_->IsGrounded();
 		if (jumping && jumpAnimation_.duration > 0.0f) {
@@ -330,6 +334,8 @@ void GamePlayScene::Update() {
 			// ジャンプの滞空時間（約0.62秒）にモーションを合わせる。
 			jumpAnimationTime_ = (std::min)(jumpAnimation_.duration, jumpAnimationTime_ + kDeltaTime * jumpAnimation_.duration / 0.62f);
 			animatedModel_->UpdateSkeleton(jumpAnimation_, jumpAnimationTime_);
+		} else if (player_->IsSliding() && slideAnimation_.duration > 0.0f) {
+			animatedModel_->UpdateSkeleton(slideAnimation_, player_->GetSlideProgress() * slideAnimation_.duration);
 		} else if (animation_.duration > 0.0f) {
 			animationTime_ = std::fmod(animationTime_ + kDeltaTime, animation_.duration);
 			animatedModel_->UpdateSkeleton(animation_, animationTime_);
@@ -373,35 +379,13 @@ void GamePlayScene::Update() {
 		return;
 	}
 
-	// 論理座標は従来のレーンを維持し、描画座標とカメラを直角コースへ変換する。
+	// レーンの論理座標を維持し、描画座標とカメラをカーブへ変換する。
 	PrototypeCourse::enabled = true;
-	if (PrototypeCourse::Advance(courseManager_->GetRunDistance())) {
-		prototypeTurnChecked_ = false;
-		prototypeApproachChecked_ = false;
-	}
-	const auto& turn = PrototypeCourse::CurrentTurn();
-	for (size_t i = 0; i < prototypeTurnCue_.size(); ++i) {
-		const float direction = static_cast<float>(turn.direction);
-		prototypeTurnCue_[i]->SetPosition({ 640.0f + (i == 0 ? 0.0f : 40.0f * direction),
-			i == 0 ? 150.0f : (i == 1 ? 141.0f : 159.0f) });
-		const float angle = i == 0 ? 0.0f : (i == 1 ? 0.785398f : -0.785398f);
-		prototypeTurnCue_[i]->SetRotation({ 0.0f, 0.0f, angle * direction });
-		prototypeTurnCue_[i]->Update();
-	}
+	PrototypeCourse::Advance(courseManager_->GetRunDistance());
 	ApplyGameplayCamera();
 	// カメラ・プレイヤー・コース・障害物を順番に更新する。
 	camera_->Update();
 	player_->Update(coursePatternManager_->GetSupportHeight(player_->GetPosition()));
-	// 手前の灯籠列でも通過レーンを判定する。既存の無敵時間で二重被弾を防ぐ。
-	if (!prototypeApproachChecked_ && PrototypeCourse::runDistance >= turn.distance - PrototypeCourse::kTurnApproachOffset) {
-		prototypeApproachChecked_ = true;
-		if (!PrototypeCourse::IsTrialTurn(turn) && player_->GetPosition().x * static_cast<float>(turn.direction) < 1.0f) { player_->OnCollision(); }
-	}
-	if (!prototypeTurnChecked_ && PrototypeCourse::runDistance >= turn.distance) {
-		prototypeTurnChecked_ = true;
-		// 曲がる側以外なら既存の被弾処理を呼ぶ。確認用無敵の設定は維持する。
-		if (!PrototypeCourse::IsTrialTurn(turn) && player_->GetPosition().x * static_cast<float>(turn.direction) < 1.0f) { player_->OnCollision(); }
-	}
 	player_->UpdateSpirit(kDeltaTime);
 	if (player_->IsDead()) {
 		StartGameOverSequence();
@@ -419,7 +403,7 @@ void GamePlayScene::Update() {
 	forestManager_->Update(
 		kGameplayCameraPosition.z, courseManager_->GetMoveSpeed(), courseManager_->GetRunDistance());
 	// 無敵中でなければ障害物との当たり判定を行う。
-	if (!player_->IsInvincible() && coursePatternManager_->CheckCollision(player_->GetPosition())) {
+	if (!player_->IsInvincible() && coursePatternManager_->CheckCollision(player_->GetPosition(), player_->IsSliding())) {
 		player_->OnCollision();
 		if (player_->IsDead()) {
 			StartGameOverSequence();
@@ -992,7 +976,7 @@ void GamePlayScene::Draw() {
 #endif
 	// 3Dゲーム画面を描いた後にHPと遷移用スプライトを重ねる。
 	courseManager_->Draw();
-	forestManager_->Draw();
+	forestManager_->Draw(coursePatternManager_.get());
 	if (gameplayStarted_) {
 		coursePatternManager_->Draw();
 	}
@@ -1028,10 +1012,6 @@ void GamePlayScene::Draw() {
 			digit->Draw(commandList);
 		}
 		returnTitleSprite_->Draw(commandList);
-		const float remaining = PrototypeCourse::CurrentTurn().distance - courseManager_->GetRunDistance();
-		if (!PrototypeCourse::IsTrialTurn(PrototypeCourse::CurrentTurn()) && remaining > 0.0f && remaining <= 35.0f) {
-			for (const auto& cue : prototypeTurnCue_) { cue->Draw(commandList); }
-		}
 	}
 	if (tutorialActive_) {
 		tutorialSprite_->Draw(commandList);

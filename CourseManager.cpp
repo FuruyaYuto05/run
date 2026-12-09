@@ -22,13 +22,11 @@ constexpr float kCourseSegmentLength = 2.0f;
 constexpr float kCourseSegmentHalfLength = kCourseSegmentLength * 0.5f;
 // 最初のコースセグメントのZ座標
 constexpr float kFirstCourseSegmentZ = 5.0f;
-// 角を中心に両側の草地より広く下地を敷き、左右両方の継ぎ目を覆う。
-constexpr float kCornerGrassScale = 6.25f;
 constexpr float kCornerGrassHeight = -0.08f;
 constexpr float kCornerVillageGroundHeight = -0.18f;
-// カーブの内外と両端を覆う、平らな一枚の草地。
-constexpr float kTrialCurveGroundScale = 12.0f;
-constexpr float kTrialCurveGroundThicknessScale = 0.02f;
+// カーブの内外と両端を覆う、平らな背景の地面。
+constexpr float kCurveGroundScale = 12.0f;
+constexpr float kCurveGroundThicknessScale = 0.02f;
 constexpr float kDeltaTime = 1.0f / 60.0f;
 // 10秒ごとに少しずつ速くし、序盤から緊張感を上げる。
 constexpr float kSpeedUpIntervalSeconds = 10.0f;
@@ -52,21 +50,13 @@ void CourseManager::Initialize(Object3dCommon* object3dCommon) {
 		courseSegment->SetForest(z < villageStartDistance_);
 		courseSegments_.push_back(std::move(courseSegment));
 	}
-	// 手前・現在・奥の曲がり角に使い回す床を用意する。
-	for (size_t i = 0; i < 3; ++i) {
-		auto floor = std::make_unique<Object3d>();
-		floor->Initialize(object3dCommon);
-		floor->SetModel("road.obj");
-		floor->SetScale({ 2.5f, 2.5f, 1.0f });
-		floor->SetRotate({ -1.5707963f, 0.0f, 0.0f });
-		floor->SetTranslate({ 0.0f, -0.005f, PrototypeCourse::TurnAt(i)->distance });
-		floor->Update();
-		cornerFloors_.push_back(std::move(floor));
+	// 通過直後のカーブも含めて背景地面を再利用する。
+	for (size_t i = 0; i < 4; ++i) {
 		auto ground = std::make_unique<Object3d>();
 		ground->Initialize(object3dCommon);
 		ground->SetModel("building/yn_terrain_hollow.glb");
 		ground->SetPrototypeCourseMapping(false);
-		ground->SetScale({ kCornerGrassScale, 1.0f, kCornerGrassScale });
+		ground->SetScale({ kCurveGroundScale, kCurveGroundThicknessScale, kCurveGroundScale });
 		auto& light = ground->GetDirectionalLight();
 		light.color = { 0.72f, 0.85f, 0.68f, 1.0f };
 		light.intensity = 0.70f;
@@ -81,7 +71,6 @@ void CourseManager::Initialize(Object3dCommon* object3dCommon) {
 
 void CourseManager::Finalize() {
 	cornerForestGrounds_.clear();
-	cornerFloors_.clear();
 	for (const auto& courseSegment : courseSegments_) {
 		courseSegment->Finalize();
 	}
@@ -125,30 +114,19 @@ void CourseManager::Update(float cameraZ, bool recycleSegments) {
 		courseSegment->Update();
 	}
 	if (PrototypeCourse::enabled) {
-		for (size_t i = 0; i < cornerFloors_.size(); ++i) {
-			const auto* turn = PrototypeCourse::TurnAt(i);
+		for (size_t i = 0; i < cornerForestGrounds_.size(); ++i) {
+			const auto* turn = PrototypeCourse::GroundTurnAt(i);
 			if (!turn) { continue; }
 			const bool forest = turn->distance < villageStartDistance_;
-			cornerFloors_[i]->SetModel(forest ? "building/yn_trail_plaza.glb" : "road.obj");
-			cornerFloors_[i]->SetScale(forest ? Math::Vector3{ 1.25f, 1.0f, 1.25f } : Math::Vector3{ 2.5f, 2.5f, 1.0f });
-			cornerFloors_[i]->SetRotate(forest ? Math::Vector3{ 0.0f, 0.0f, 0.0f } : Math::Vector3{ -1.5707963f, 0.0f, 0.0f });
-			cornerFloors_[i]->SetTranslate({ 0.0f, -0.005f, turn->distance - PrototypeCourse::runDistance });
-			cornerFloors_[i]->Update();
 			{
 				const auto origin = PrototypeCourse::Center(PrototypeCourse::runDistance);
 				auto& ground = cornerForestGrounds_[i];
-				const bool trialCurve = forest && PrototypeCourse::IsTrialTurn(*turn);
 				ground->SetModel(forest ? "building/yn_terrain_hollow.glb" : "building/k_ryu_samon.glb");
 				auto& light = ground->GetDirectionalLight();
 				light.color = forest ? Math::Vector4{ 0.72f, 0.85f, 0.68f, 1.0f } : Math::Vector4{ 0.48f, 0.60f, 0.82f, 1.0f };
 				light.intensity = forest ? 0.70f : 0.58f;
 				light.ambientIntensity = forest ? 0.20f : 0.08f;
-				const auto center = trialCurve
-					? PrototypeCourse::Center(turn->distance + PrototypeCourse::kTrialCurveLength * 0.5f)
-					: Math::Vector3{ turn->x, 0.0f, turn->z };
-				ground->SetScale(trialCurve
-					? Math::Vector3{ kTrialCurveGroundScale, kTrialCurveGroundThicknessScale, kTrialCurveGroundScale }
-					: Math::Vector3{ kCornerGrassScale, 1.0f, kCornerGrassScale });
+				const auto center = PrototypeCourse::Center(turn->distance + PrototypeCourse::kCurveLength * 0.5f);
 				ground->SetTranslate({ center.x - origin.x, forest ? kCornerGrassHeight : kCornerVillageGroundHeight, center.z - origin.z });
 				ground->SetRotate({ 0.0f, turn->headingBefore, 0.0f });
 				ground->Update();
@@ -163,18 +141,16 @@ void CourseManager::UpdateTransformOnly() {
 		courseSegment->Update();
 	}
 	if (PrototypeCourse::enabled) {
-		for (const auto& floor : cornerFloors_) { floor->Update(); }
 		for (const auto& ground : cornerForestGrounds_) { ground->Update(); }
 	}
 }
 
 void CourseManager::Draw() {
 	if (PrototypeCourse::enabled) {
-		for (size_t i = 0; i < cornerFloors_.size(); ++i) {
-			const auto* turn = PrototypeCourse::TurnAt(i);
-			if (turn && std::abs(turn->distance - PrototypeCourse::runDistance) < 65.0f) {
+		for (size_t i = 0; i < cornerForestGrounds_.size(); ++i) {
+			const auto* turn = PrototypeCourse::GroundTurnAt(i);
+			if (turn && std::abs(turn->distance - PrototypeCourse::runDistance) < 90.0f) {
 				cornerForestGrounds_[i]->Draw();
-				if (!PrototypeCourse::IsTrialTurn(*turn)) { cornerFloors_[i]->Draw(); }
 			}
 		}
 	}

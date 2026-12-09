@@ -80,13 +80,13 @@ private:
 	std::unique_ptr<Sprite> spiritGaugeFillSprite_;
 	std::unique_ptr<Sprite> nightTintSprite_;
 	std::unique_ptr<Sprite> returnTitleSprite_;
-	std::vector<std::unique_ptr<Sprite>> prototypeTurnCue_;
 	std::vector<std::unique_ptr<Sprite>> scoreDigitSprites_;
 	std::unique_ptr<Sprite> gameOverTintSprite_;
 	std::unique_ptr<Sprite> gameOverFadeSprite_;
 	std::vector<DeathHandStamp> deathHandStamps_;
 	Animation animation_{};
 	Animation jumpAnimation_{};
+	Animation slideAnimation_{};
 	Animation deathAnimation_{};
 	Animation ghostAnimation_{};
 	float animationTime_ = 0.0f;
@@ -108,8 +108,6 @@ private:
 	bool debugPaused_ = false;
 	Math::Vector3 gameplayCameraOffset_{ 0.0f, 4.0f, -10.0f };
 	Math::Vector3 gameplayCameraRotation_{ 0.3f, 0.0f, 0.0f };
-	bool prototypeTurnChecked_ = false;
-	bool prototypeApproachChecked_ = false;
 	int soulCollectedCount_ = 0;
 	int score_ = 0;
 	GameOverPhase gameOverPhase_ = GameOverPhase::None;

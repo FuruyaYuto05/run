@@ -9,6 +9,8 @@ class Object3dCommon;
 enum class ObstacleType {
 	StoneLantern,
 	Log,
+	Horse,
+	Rope,
 };
 
 class Obstacle {
@@ -18,7 +20,7 @@ public:
 
 	void Initialize(Object3dCommon* object3dCommon, const Math::Vector3& initialPosition, ObstacleType type);
 	void Finalize();
-	void Update();
+	void Update(float moveSpeed = 0.0f);
 	void UpdateTransformOnly();
 	void Draw();
 
@@ -28,6 +30,7 @@ public:
 	ObstacleType GetType() const { return type_; }
 	// 横倒しになり切るまでは、立っている丸太に当たり判定を持たせない。
 	bool IsReadyForCollision() const;
+	float GetEntranceSide() const { return horseEntranceSide_; }
 
 private:
 	std::unique_ptr<Object3d> object3d_;
@@ -39,5 +42,7 @@ private:
 	float logFallProgress_ = 0.0f;
 	float logStandingSideX_ = 0.0f;
 	float logStandingRotationZ_ = 0.0f;
+	float horseEntranceSide_ = 0.0f;
+	bool horseCrossing_ = false;
 	void ConfigureModel();
 };

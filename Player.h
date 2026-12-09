@@ -28,6 +28,9 @@ public:
 	int GetHp() const { return hp_; }
 	bool IsDead() const { return hp_ <= 0; }
 	bool IsGrounded() const { return isGrounded_; }
+	bool IsSliding() const { return slideTimeRemaining_ > 0.0f; }
+	float GetSlideProgress() const;
+	void SetSlideDuration(float seconds);
 	float GetSpiritRatio() const;
 	const Math::Vector3& GetPosition() const;
 
@@ -41,10 +44,13 @@ private:
 	bool previousLeftPressed_ = false;
 	bool previousRightPressed_ = false;
 	bool previousJumpPressed_ = false;
+	bool previousSlidePressed_ = false;
 	int invincibleTimer_ = 0;
 	bool isVisible_ = true;
 	int hp_ = 3;
 	float spirit_ = 100.0f;
 	float verticalVelocity_ = 0.0f;
 	bool isGrounded_ = true;
+	float slideDuration_ = 1.5f;
+	float slideTimeRemaining_ = 0.0f;
 };

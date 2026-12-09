@@ -4,6 +4,7 @@
 #include "Math.h"
 #include "Obstacle.h"
 #include "GameSettings.h"
+#include "Animation.h"
 #include <memory>
 #include <random>
 #include <vector>
@@ -19,9 +20,10 @@ public:
 	void Update(float cameraZ, float moveSpeed, float deltaTime);
 	void UpdateTransformOnly();
 	void Draw();
-	bool CheckCollision(const Math::Vector3& playerPosition) const;
+	bool CheckCollision(const Math::Vector3& playerPosition, bool isSliding) const;
 	ItemType CheckCollection(const Math::Vector3& playerPosition);
 	float GetSupportHeight(const Math::Vector3& playerPosition) const;
+	bool IsHorseEntranceAt(float side, float relativeZ) const;
 
 private:
 	enum class PatternType {
@@ -43,14 +45,6 @@ private:
 
 	Object3dCommon* object3dCommon_ = nullptr;
 	std::vector<std::unique_ptr<Obstacle>> obstacles_;
-	// 曲がり角からの距離を保持し、各列を失敗判定の地点へ追従させる。
-	struct TurnIndicator {
-		std::unique_ptr<Obstacle> object;
-		float offset = 0.0f;
-		size_t turnSlot = 0;
-		int blockedLaneSlot = 0;
-	};
-	std::vector<TurnIndicator> turnIndicators_;
 	std::vector<std::unique_ptr<Item>> items_;
 	struct Platform {
 		std::unique_ptr<Object3d> object;
@@ -66,4 +60,6 @@ private:
 	PatternType previousPattern_ = PatternType::SoulPair;
 	bool forceSoulPairAfterLog_ = false;
 	GameSettings settings_{};
+	Animation horseWalk_{};
+	float horseAnimationTime_ = 0.0f;
 };

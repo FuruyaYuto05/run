@@ -55,14 +55,12 @@ void CourseSegment::Update() {
 void CourseSegment::Draw() {
 	// 円弧では横長の草地を一枚ずつ回すと重なりが蛇腹状に見える。
 	// その区間は曲線用の連続した下地を使い、短冊状の草地を描かない。
-	bool trialCurveGround = false;
-	if (forest_ && PrototypeCourse::enabled && !PrototypeCourse::turns.empty()) {
+	bool curveGround = false;
+	if (PrototypeCourse::enabled) {
 		const float absoluteZ = PrototypeCourse::runDistance + object3d_->GetTranslate().z;
-		const float start = PrototypeCourse::turns.front().distance;
-		trialCurveGround = absoluteZ >= start - 8.0f &&
-			absoluteZ <= start + PrototypeCourse::kTrialCurveLength + 8.0f;
+		curveGround = PrototypeCourse::IsNearTurn(absoluteZ, 8.0f);
 	}
-	if (!trialCurveGround) {
+	if (!curveGround) {
 		for (const auto& ground : forestGround_) { ground->Draw(); }
 	}
 	object3d_->Draw();

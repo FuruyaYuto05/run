@@ -1,4 +1,5 @@
 #include "ForestManager.h"
+#include "CoursePatternManager.h"
 
 #include "Object3d.h"
 #include "Object3dCommon.h"
@@ -20,7 +21,6 @@ constexpr float kFirstTreeZ = -2.0f;
 constexpr float kTreeRecycleOffset = 4.0f;
 constexpr float kTreeGroundOffsetY = 0.0f;
 constexpr float kCedarScaleMultiplier = 2.4f;
-constexpr float kInnerTurnTreeClearance = 8.0f;
 // 集落は点在させず、参道の左右を家並みとして密に埋める。
 constexpr int kBuildingsPerSide = 12;
 constexpr float kBuildingRecycleOffset = 6.0f;
@@ -33,15 +33,6 @@ constexpr float kToriiScale = 0.85f;
 // 画面に入り得る範囲だけ描画する。配置自体は奥まで動かし続ける。
 constexpr float kDrawBehindDistance = 8.0f;
 constexpr float kDrawAheadDistance = 110.0f;
-// 家モデルの進行方向の最大半幅（拡大前）と角での安全余白。
-// 最も大きい番屋の屋根を含む範囲から算出する。
-constexpr float kBuildingMaxHalfLength = 3.0f;
-constexpr float kBuildingCornerMargin = 0.35f;
-constexpr int kCornerTurnSlots = 3;
-constexpr int kCornerBuildingsPerTurn = 2;
-constexpr float kCornerBuildingFirstSide = 2.1f;
-constexpr float kCornerBuildingSpacing = 3.2f;
-constexpr float kCornerBuildingForward = 4.3f;
 
 float BuildingRotationTowardRoad(float side) {
 	constexpr float kHalfPi = 1.5707963f;
@@ -108,15 +99,6 @@ void ForestManager::Initialize(Object3dCommon* object3dCommon) {
 		}
 	}
 
-	// 角の正面側に家を置くため、近い曲がり角用のオブジェクトを再利用する。
-	for (int i = 0; i < kCornerTurnSlots * kCornerBuildingsPerTurn; ++i) {
-		auto building = std::make_unique<Object3d>();
-		building->Initialize(object3dCommon);
-		building->SetModel(i % 2 == 0 ? "building/k_machiya_a.glb" : "building/k_minato_banya.glb");
-		building->SetPrototypeCourseMapping(false);
-		building->SetScale({ buildingScale_, buildingScale_, buildingScale_ });
-		cornerBuildings_.push_back(std::move(building));
-	}
 	// 鳥居も最初から遠方で流し、300m付近で村の入口として前方へ現す。
 	villageTorii_ = std::make_unique<Object3d>();
 	villageTorii_->Initialize(object3dCommon);
@@ -131,7 +113,6 @@ void ForestManager::Initialize(Object3dCommon* object3dCommon) {
 }
 
 void ForestManager::Finalize() {
-	cornerBuildings_.clear();
 	villageTorii_.reset();
 	villageBuildings_.clear();
 	trees_.clear();
@@ -194,24 +175,6 @@ void ForestManager::Update(float cameraZ, float moveSpeed, float runDistance) {
 		building.object->Update();
 	}
 
-	if (PrototypeCourse::enabled) {
-		const auto origin = PrototypeCourse::Center(PrototypeCourse::runDistance);
-		for (int slot = 0; slot < kCornerTurnSlots; ++slot) {
-			const auto* turn = PrototypeCourse::TurnAt(slot);
-			if (!turn) { continue; }
-			const float sine = std::sin(turn->headingBefore);
-			const float cosine = std::cos(turn->headingBefore);
-			for (int i = 0; i < kCornerBuildingsPerTurn; ++i) {
-				auto& building = cornerBuildings_[slot * kCornerBuildingsPerTurn + i];
-				const float x = -static_cast<float>(turn->direction) * (kCornerBuildingFirstSide + i * kCornerBuildingSpacing);
-				building->SetTranslate({ turn->x - origin.x + cosine * x + sine * kCornerBuildingForward, 0.0f,
-					turn->z - origin.z - sine * x + cosine * kCornerBuildingForward });
-				building->SetRotate({ 0.0f, turn->headingBefore + 3.14159265f, 0.0f });
-				building->SetScale({ buildingScale_, buildingScale_, buildingScale_ });
-				building->Update();
-			}
-		}
-	}
 	if (villageTorii_) {
 		Math::Vector3 position = villageTorii_->GetTranslate();
 		position.z -= moveSpeed;
@@ -226,23 +189,19 @@ void ForestManager::Update(float cameraZ, float moveSpeed, float runDistance) {
 void ForestManager::UpdateTransformOnly() {
 	for (const auto& tree : trees_) { tree.object->Update(); }
 	for (const auto& building : villageBuildings_) { building.object->Update(); }
-	for (const auto& building : cornerBuildings_) { building->Update(); }
 	if (villageTorii_) { villageTorii_->Update(); }
 }
 
-void ForestManager::Draw() {
+void ForestManager::Draw(const CoursePatternManager* patterns) {
 	drawnTreeCount_ = 0;
 	drawnBuildingCount_ = 0;
 	for (const Tree& tree : trees_) {
-		const float courseZ = PrototypeCourse::runDistance + tree.object->GetTranslate().z;
-		const bool obstructsTurn = PrototypeCourse::enabled &&
-			PrototypeCourse::IsInsideTurn(courseZ, tree.side, kInnerTurnTreeClearance);
 		const float treeCourseDistance = lastRunDistance_ + tree.object->GetTranslate().z;
 		const float forestEnd = villagePreview_
 			? lastRunDistance_ + lastCameraZ_ - kDrawBehindDistance
 			: villageStartDistance_;
 		const bool isInVillage = treeCourseDistance >= forestEnd;
-		if (!obstructsTurn && !isInVillage && IsInDrawRange(*tree.object)) {
+		if (!isInVillage && IsInDrawRange(*tree.object)) {
 			tree.object->Draw();
 			++drawnTreeCount_;
 		}
@@ -250,29 +209,10 @@ void ForestManager::Draw() {
 	if (villageTorii_ && IsInDrawRange(*villageTorii_)) {
 		villageTorii_->Draw();
 	}
-	if (PrototypeCourse::enabled) {
-		for (int slot = 0; slot < kCornerTurnSlots; ++slot) {
-			const auto* turn = PrototypeCourse::TurnAt(slot);
-			if (!turn || turn->distance < villageStartDistance_) { continue; }
-			const float distance = turn->distance - PrototypeCourse::runDistance;
-			if (distance < lastCameraZ_ - kDrawBehindDistance || distance > lastCameraZ_ + kDrawAheadDistance) { continue; }
-			for (int i = 0; i < kCornerBuildingsPerTurn; ++i) {
-				cornerBuildings_[slot * kCornerBuildingsPerTurn + i]->Draw();
-				++drawnBuildingCount_;
-			}
-		}
-	}
 	// 開始時から遠方の家も描画する。視界に入る距離まで来るまでは見えない。
 	for (const VillageBuilding& building : villageBuildings_) {
-		const auto& position = building.object->GetTranslate();
-		const float courseZ = PrototypeCourse::runDistance + position.z;
-		// 内角は曲がる前後の家同士が重なるため、道からの距離と家の大きさに応じて空ける。
-		// 外角と直線部分はそのまま残し、道沿いの家並みを維持する。
-		const float cornerClearance = std::abs(position.x) +
-			kBuildingMaxHalfLength * buildingScale_ + kBuildingCornerMargin;
-		const bool obstructsTurn = PrototypeCourse::enabled &&
-			PrototypeCourse::IsInsideTurn(courseZ, building.side, cornerClearance);
-		if (!obstructsTurn && IsInDrawRange(*building.object)) {
+		if (patterns && patterns->IsHorseEntranceAt(building.side, building.object->GetTranslate().z)) { continue; }
+		if (IsInDrawRange(*building.object)) {
 			building.object->Draw();
 			++drawnBuildingCount_;
 		}

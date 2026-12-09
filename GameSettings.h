@@ -25,6 +25,7 @@ struct GameSettings {
 	float villageStart = 300.0f, firstBuildingDistance = 20.898f;
 	float buildingScale = 0.651f, buildingSideMin = 4.3f, buildingSideMax = 4.3f, buildingSpacing = 2.0f;
 	float logSideX = 4.2f;
+	float villageRopeChance = 0.25f;
 	float platformMinInterval = 65.0f, platformMaxInterval = 100.0f;
 	std::array<SpawnPatternSettings, 4> patterns{{
 		{ 10, 11, 0, 2.0f, 2, 2.25f },
@@ -80,6 +81,8 @@ inline bool LoadGameSettings(GameSettings& output, std::string& error) {
 	if (result.treeSideMin > result.treeSideMax || result.treeSpacingMin > result.treeSpacingMax || result.buildingSideMin > result.buildingSideMax) { error = "Forest minimum exceeds maximum"; return false; }
 	const auto& spawn = doc["spawn"];
 	if (!number(spawn, "logSideX", result.logSideX, 3.01f, 20)) { return false; }
+	if (spawn.HasMember("villageRopeChance") &&
+		!number(spawn, "villageRopeChance", result.villageRopeChance, 0.0f, 1.0f)) { return false; }
 	if (spawn.HasMember("platformMinInterval") &&
 		!number(spawn, "platformMinInterval", result.platformMinInterval, 30.0f, 1000.0f)) { return false; }
 	if (spawn.HasMember("platformMaxInterval") &&

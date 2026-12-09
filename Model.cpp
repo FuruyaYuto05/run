@@ -287,6 +287,8 @@ void Model::LoadGltfFile(const std::string& directoryPath, const std::string& fi
         }
     }
 
+    // AssimpのglTF読み込みで反転したV座標を元に戻す。
+    // この関数はGLB/glTF専用のため、OBJの読み込みには影響しない。
     for (uint32_t meshIndex = 0; meshIndex < scene->mNumMeshes; ++meshIndex) {
         aiMesh* mesh = scene->mMeshes[meshIndex];
 
@@ -316,7 +318,7 @@ void Model::LoadGltfFile(const std::string& directoryPath, const std::string& fi
 
             vertex.texcoord = {
                 float(texcoordAssimp.x),
-                float(texcoordAssimp.y)
+                1.0f - float(texcoordAssimp.y)
             };
 
             vertex.normal = {

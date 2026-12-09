@@ -14,7 +14,7 @@ constexpr float kLanePositions[] = { -2.0f, 0.0f, 2.0f };
 constexpr int kInvincibleFrames = 120;
 constexpr int kBlinkIntervalFrames = 6;
 // リザルト演出を確認しやすくするため、いったん開始時HPを1枚にする。
-constexpr int kInitialHp = 2;
+constexpr int kInitialHp = 1;
 constexpr float kMaxSpirit = 100.0f;
 // 魂を取り続けないと霊力がじわじわ尽きる速度。
 constexpr float kSpiritDrainPerSecond = 6.0f;
@@ -24,6 +24,7 @@ constexpr bool kTemporaryNoDamageForLayoutEditing = false;
 constexpr float kGroundY = 0.0f;
 constexpr float kJumpVelocity = 0.22f;
 constexpr float kGravity = 0.012f;
+constexpr float kDeltaTime = 1.0f / 60.0f;
 }
 
 Player::Player() = default;
@@ -35,13 +36,15 @@ void Player::Initialize(Object3dCommon* object3dCommon, Input* input) {
 	// シーンに入る前から押されていたキーは、新しい入力として扱わない。
 	previousLeftPressed_ = input_->Pushkey(DIK_A);
 	previousRightPressed_ = input_->Pushkey(DIK_D);
-	previousJumpPressed_ = input_->Pushkey(DIK_SPACE);
+	previousJumpPressed_ = input_->Pushkey(DIK_W);
+	previousSlidePressed_ = input_->Pushkey(DIK_S);
 	invincibleTimer_ = 0;
 	isVisible_ = true;
 	hp_ = kInitialHp;
 	spirit_ = kMaxSpirit;
 	verticalVelocity_ = 0.0f;
 	isGrounded_ = true;
+	slideTimeRemaining_ = 0.0f;
 	object3d_ = std::make_unique<Object3d>();
 	object3d_->Initialize(object3dCommon);
 	object3d_->SetPrototypePlayer(true);
@@ -73,15 +76,18 @@ void Player::Update(float supportHeight) {
 	// 左右の入力を取得する。押している間はtrueになる。
 	const bool leftPressed = input_->Pushkey(DIK_A);
 	const bool rightPressed = input_->Pushkey(DIK_D);
-	const bool jumpPressed = input_->Pushkey(DIK_SPACE);
+	const bool jumpPressed = input_->Pushkey(DIK_W);
+	const bool slidePressed = input_->Pushkey(DIK_S);
 	// 押した瞬間だけ反応するようにするため、前回の状態と比較してトリガーを判定する。
 	const bool triggerLeft = leftPressed && !previousLeftPressed_;
 	const bool triggerRight = rightPressed && !previousRightPressed_;
 	const bool triggerJump = jumpPressed && !previousJumpPressed_;
+	const bool triggerSlide = slidePressed && !previousSlidePressed_;
 	// 前回の状態を更新する。
 	previousLeftPressed_ = leftPressed;
 	previousRightPressed_ = rightPressed;
 	previousJumpPressed_ = jumpPressed;
+	previousSlidePressed_ = slidePressed;
 
 	bool acceptInput = true;
 #ifdef USE_IMGUI
@@ -99,13 +105,20 @@ void Player::Update(float supportHeight) {
 	// レーンの範囲を制限する。
 	laneIndex_ = std::clamp(laneIndex_, 0, kLaneCount - 1);
 
-	// 地上でSPACEを押したときだけジャンプする。
+	// 足場から離れた場合はスライディングを終了し、落下状態へ移る。
 	if (isGrounded_ && position.y > supportHeight + 0.01f) {
 		isGrounded_ = false;
+		slideTimeRemaining_ = 0.0f;
 	}
-	if (acceptInput && triggerJump && isGrounded_) {
+	if (slideTimeRemaining_ > 0.0f) {
+		slideTimeRemaining_ = (std::max)(0.0f, slideTimeRemaining_ - kDeltaTime);
+	}
+	// WとSを同時に押した場合はジャンプを優先する。
+	if (acceptInput && triggerJump && isGrounded_ && !IsSliding()) {
 		verticalVelocity_ = kJumpVelocity;
 		isGrounded_ = false;
+	} else if (acceptInput && triggerSlide && isGrounded_ && !IsSliding()) {
+		slideTimeRemaining_ = slideDuration_;
 	}
 	if (!isGrounded_) {
 		const float previousY = position.y;
@@ -125,6 +138,14 @@ void Player::Update(float supportHeight) {
 
 	object3d_->SetTranslate(position);
 	object3d_->Update();
+}
+
+void Player::SetSlideDuration(float seconds) {
+	if (seconds > 0.0f) { slideDuration_ = seconds; }
+}
+
+float Player::GetSlideProgress() const {
+	return std::clamp(1.0f - slideTimeRemaining_ / slideDuration_, 0.0f, 1.0f);
 }
 
 void Player::UpdateTransformOnly() {
@@ -211,6 +232,7 @@ void Player::DrawImGuiContent() {
 	ImGui::Text("HP: %d", hp_);
 	ImGui::Text("Spirit: %.1f / %.1f", spirit_, kMaxSpirit);
 	ImGui::Text("Grounded: %s", isGrounded_ ? "true" : "false");
+	ImGui::Text("Sliding: %s", IsSliding() ? "true" : "false");
 
 	Math::Vector3 rotation = object3d_->GetRotate();
 	if (ImGui::DragFloat3("Rotation", &rotation.x, 0.01f)) {

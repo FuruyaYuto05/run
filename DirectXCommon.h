@@ -93,9 +93,7 @@ public:
 	// デバッグ時に、ゲームを中央の小さなビューポートへ描くための設定。
 	void SetViewportAndScissor(float left, float top, float width, float height);
 	void ResetViewportAndScissor();
-	float GetPresentWaitMs() const { return presentWaitMs_; }
-	float GetFenceWaitMs() const { return fenceWaitMs_; }
-	float GetLimiterWaitMs() const { return limiterWaitMs_; }
+
 
 private:
 

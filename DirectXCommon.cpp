@@ -749,9 +749,7 @@ void DirectXCommon::PostDraw()
 	};
 	// A short moving average keeps the debugger display readable.
 	constexpr float smoothing = 0.05f;
-	presentWaitMs_ += (milliseconds(presentEnd - presentStart) - presentWaitMs_) * smoothing;
-	fenceWaitMs_ += (milliseconds(fenceEnd - presentEnd) - fenceWaitMs_) * smoothing;
-	limiterWaitMs_ += (milliseconds(limiterEnd - fenceEnd) - limiterWaitMs_) * smoothing;
+
 
 
 }

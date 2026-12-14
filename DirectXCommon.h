@@ -143,9 +143,6 @@ private:
 	// --- FPS固定用の変数 ---
 	std::chrono::steady_clock::time_point reference_;
 	HANDLE fpsWaitTimer_ = nullptr;
-	float presentWaitMs_ = 0.0f;
-	float fenceWaitMs_ = 0.0f;
-	float limiterWaitMs_ = 0.0f;
 
 	D3D12_VIEWPORT viewport_;
 	D3D12_RECT scissorRect_;

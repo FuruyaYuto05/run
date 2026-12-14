@@ -15,6 +15,8 @@
 #include "ForestManager.h"
 #include "ParticleManager.h"
 #include "DebugLayout.h"
+#include "PrototypeCourse.h"
+#include "GameSettings.h"
 #include "AchievementManager.h"
 #include "GameOverScene.h"
 #include "TitleScene.h"
@@ -32,6 +34,8 @@
 
 namespace {
 constexpr float kDeltaTime = 1.0f / 60.0f;
+// スライディングのアニメーションと、ジャンプできない時間を同じ倍率で短縮する。
+constexpr float kSlidePlaybackSpeed = 1.5f;
 constexpr float kOpeningHoldDuration = 0.85f;
 constexpr float kOpeningMoveDuration = 2.80f;
 constexpr float kPi = 3.1415927f;
@@ -82,8 +86,27 @@ constexpr int kDeathHandColumns = 6;
 constexpr int kDeathHandRows = 4;
 constexpr int kDeathHandCount = kDeathHandColumns * kDeathHandRows;
 
-float SmoothStep(float t) {
-	return t * t * (3.0f - 2.0f * t);
+// スライディングの前進はコース側が担当するため、腰の前方移動だけを除く。
+// Mixamo由来のこのモデルでは腰のローカルYが前後、Zが上下に相当する。
+void RemoveSlideForwardRootMotion(Animation& animation) {
+	auto hips = animation.nodeAnimations.find("mixamorig:Hips");
+	if (hips == animation.nodeAnimations.end() || hips->second.translate.empty()) { return; }
+	const float initialForward = hips->second.translate.front().value.y;
+	for (auto& keyframe : hips->second.translate) {
+		keyframe.value.y = initialForward;
+	}
+}
+
+using Math::SmoothStep;
+
+// 単色の画面効果は、白い画像を色・位置・大きさで使い分ける。
+std::unique_ptr<Sprite> CreateColorOverlay(const Math::Vector2& position, const Math::Vector2& size, const Math::Vector4& color) {
+	auto sprite = std::make_unique<Sprite>();
+	sprite->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
+	sprite->SetPosition(position);
+	sprite->SetSize(size);
+	sprite->SetColor(color);
+	return sprite;
 }
 
 Math::Vector3 LerpVector3(const Math::Vector3& start, const Math::Vector3& end, float t) {
@@ -118,6 +141,11 @@ GamePlayScene::GamePlayScene() = default;
 GamePlayScene::~GamePlayScene() = default;
 
 void GamePlayScene::Initialize() {
+	GameSettings courseSettings;
+	std::string courseSettingsError;
+	LoadGameSettings(courseSettings, courseSettingsError);
+	// カーブは必要な分を先読みし、描画とカメラで共有する。
+	PrototypeCourse::Initialize(courseSettings.prototypeTurnMin, courseSettings.prototypeTurnMax);
 	// ゲームで使用する画像・カメラを準備する。
 	object3dCommon_ = Object3dCommon::GetInstance();
 	// 仮背景として、祟りの雰囲気に合う暗い夜色にする。
@@ -162,10 +190,18 @@ void GamePlayScene::Initialize() {
 	ModelManager::GetInstance()->LoadModel("road.obj");
 	ModelManager::GetInstance()->LoadModel("building/k_ryu_shizumi_tourou.glb");
 	ModelManager::GetInstance()->LoadModel("maruta.obj");
+	ModelManager::GetInstance()->LoadModel("building/horse_walk.glb");
+	ModelManager::GetInstance()->LoadModel("building/rope_barrier.glb");
 	ModelManager::GetInstance()->LoadModel("miniSoul.obj");
 	ModelManager::GetInstance()->LoadModel("healOhuda.obj");
 	ModelManager::GetInstance()->LoadModel("tree.obj");
 	ModelManager::GetInstance()->LoadModel("building/k_machiya_a.glb");
+	ModelManager::GetInstance()->LoadModel("building/k_hei.glb");
+	ModelManager::GetInstance()->LoadModel("building/yn_nature_log.glb");
+	ModelManager::GetInstance()->LoadModel("building/yn_nature_cedar.glb");
+	ModelManager::GetInstance()->LoadModel("building/yn_trail_plaza.glb");
+	ModelManager::GetInstance()->LoadModel("building/yn_terrain_hollow.glb");
+	ModelManager::GetInstance()->LoadModel("building/k_ryu_samon.glb");
 	ModelManager::GetInstance()->LoadModel("building/k_minato_banya.glb");
 	ModelManager::GetInstance()->LoadModel("building/k_v_ne_torii.glb");
 	animatedModel_ = ModelManager::GetInstance()->FindModel("Player/run.glb");
@@ -190,6 +226,9 @@ void GamePlayScene::Initialize() {
 	forestManager_->Initialize(object3dCommon_);
 	animation_ = LoadAnimationFile("resources/Player", "run.glb", "Armature|mixamo.com|Layer0");
 	jumpAnimation_ = LoadAnimationFile("resources/Player", "jump.glb", "Armature|mixamo.com|Layer0.001");
+	slideAnimation_ = LoadAnimationFile("resources/Player", "sliding.glb");
+	RemoveSlideForwardRootMotion(slideAnimation_);
+	player_->SetSlideDuration(slideAnimation_.duration / kSlidePlaybackSpeed);
 	deathAnimation_ = LoadAnimationFile("resources/Player", "death.glb", "Armature|mixamo.com|Layer0.002");
 	ghostAnimation_ = LoadAnimationFile("resources", "Ghost.gltf", "Fast_Flying");
 	// 演出中に描画できるよう、各3Dオブジェクトの行列だけ先に作る。
@@ -215,6 +254,7 @@ void GamePlayScene::Initialize() {
 }
 
 void GamePlayScene::Finalize() {
+	PrototypeCourse::enabled = false;
 	// シーンで生成したオブジェクトと音声を解放する。
 	player_->Finalize();
 	courseManager_->Finalize();
@@ -257,19 +297,12 @@ void GamePlayScene::Update() {
 	player_->DrawImGuiContent();
 	ImGui::SeparatorText("Camera");
 	ImGui::PushID("Camera");
-	Math::Vector3 cameraPosition = camera_->GetTranslate();
-	bool cameraChanged = ImGui::DragFloat3("Position", &cameraPosition.x, 0.1f);
-	Math::Vector3 cameraRotation = camera_->GetRotate();
-	cameraChanged |= ImGui::DragFloat3("Rotation", &cameraRotation.x, 0.01f);
-	if (cameraChanged) {
-		camera_->SetTranslate(cameraPosition);
-		camera_->SetRotate(cameraRotation);
-		camera_->Update();
-	}
+	ImGui::TextDisabled("Offsets follow the course direction; gameplay only.");
+	ImGui::DragFloat3("Position Offset", &gameplayCameraOffset_.x, 0.1f);
+	ImGui::DragFloat3("Rotation Offset (rad)", &gameplayCameraRotation_.x, 0.01f);
 	if (ImGui::Button("Reset Gameplay Camera")) {
-		camera_->SetTranslate(kGameplayCameraPosition);
-		camera_->SetRotate(kGameplayCameraRotation);
-		camera_->Update();
+		gameplayCameraOffset_ = kGameplayCameraPosition;
+		gameplayCameraRotation_ = kGameplayCameraRotation;
 	}
 	ImGui::PopID();
 	ParticleManager::GetInstance()->DrawImGuiContent();
@@ -277,6 +310,14 @@ void GamePlayScene::Update() {
 	courseManager_->DrawImGui();
 	forestManager_->DrawImGui(courseManager_->GetRunDistance(), camera_->GetTranslate().z);
 	if (debugPaused_) {
+		if (gameplayStarted_ && gameOverPhase_ == GameOverPhase::None) {
+			ApplyGameplayCamera();
+			player_->UpdateTransformOnly();
+			ghostObject_->Update();
+			courseManager_->UpdateTransformOnly();
+			coursePatternManager_->UpdateTransformOnly();
+			forestManager_->UpdateTransformOnly();
+		}
 		return;
 	}
 #endif
@@ -290,7 +331,7 @@ void GamePlayScene::Update() {
 		ParticleManager::GetInstance()->Update(camera_->GetViewProjectionMatrix());
 		return;
 	}
-	// 空中ではジャンプモーションを一度再生し、着地したら走行に戻す。
+	// ジャンプ・スライディング中は一度再生し、終了後は走行に戻る。
 	if (animatedModel_) {
 		const bool jumping = !player_->IsGrounded();
 		if (jumping && jumpAnimation_.duration > 0.0f) {
@@ -298,6 +339,8 @@ void GamePlayScene::Update() {
 			// ジャンプの滞空時間（約0.62秒）にモーションを合わせる。
 			jumpAnimationTime_ = (std::min)(jumpAnimation_.duration, jumpAnimationTime_ + kDeltaTime * jumpAnimation_.duration / 0.62f);
 			animatedModel_->UpdateSkeleton(jumpAnimation_, jumpAnimationTime_);
+		} else if (player_->IsSliding() && slideAnimation_.duration > 0.0f) {
+			animatedModel_->UpdateSkeleton(slideAnimation_, player_->GetSlideProgress() * slideAnimation_.duration);
 		} else if (animation_.duration > 0.0f) {
 			animationTime_ = std::fmod(animationTime_ + kDeltaTime, animation_.duration);
 			animatedModel_->UpdateSkeleton(animation_, animationTime_);
@@ -341,27 +384,31 @@ void GamePlayScene::Update() {
 		return;
 	}
 
+	// レーンの論理座標を維持し、描画座標とカメラをカーブへ変換する。
+	PrototypeCourse::enabled = true;
+	PrototypeCourse::Advance(courseManager_->GetRunDistance());
+	ApplyGameplayCamera();
 	// カメラ・プレイヤー・コース・障害物を順番に更新する。
 	camera_->Update();
-	player_->Update();
+	player_->Update(coursePatternManager_->GetSupportHeight(player_->GetPosition()));
 	player_->UpdateSpirit(kDeltaTime);
 	if (player_->IsDead()) {
 		StartGameOverSequence();
 		return;
 	}
 	UpdateGhost();
-	courseManager_->Update(camera_->GetTranslate().z);
+	courseManager_->Update(kGameplayCameraPosition.z);
 	if (courseManager_->GetRunDistance() >= 10.0f) {
 		AchievementManager::GetInstance().Unlock(AchievementId::Run10Meters);
 	}
 	// 暫定スコア: 進んだ距離 1 ごとに1点、魂1個につき10点。
 	score_ = static_cast<int>(courseManager_->GetRunDistance()) + soulCollectedCount_ * 10;
 	UpdateScoreUi();
-	coursePatternManager_->Update(camera_->GetTranslate().z, courseManager_->GetMoveSpeed(), kDeltaTime);
+	coursePatternManager_->Update(kGameplayCameraPosition.z, courseManager_->GetMoveSpeed(), kDeltaTime);
 	forestManager_->Update(
-		camera_->GetTranslate().z, courseManager_->GetMoveSpeed(), courseManager_->GetRunDistance());
+		kGameplayCameraPosition.z, courseManager_->GetMoveSpeed(), courseManager_->GetRunDistance());
 	// 無敵中でなければ障害物との当たり判定を行う。
-	if (!player_->IsInvincible() && coursePatternManager_->CheckCollision(player_->GetPosition())) {
+	if (!player_->IsInvincible() && coursePatternManager_->CheckCollision(player_->GetPosition(), player_->IsSliding())) {
 		player_->OnCollision();
 		if (player_->IsDead()) {
 			StartGameOverSequence();
@@ -396,6 +443,16 @@ void GamePlayScene::Update() {
 	UpdateStartRunEffect();
 	UpdateSceneReveal();
 	UpdateGameplayParticles();
+}
+
+void GamePlayScene::ApplyGameplayCamera() {
+	const float heading = PrototypeCourse::CameraHeading();
+	const float sine = std::sin(heading);
+	const float cosine = std::cos(heading);
+	camera_->SetTranslate({ cosine * gameplayCameraOffset_.x + sine * gameplayCameraOffset_.z,
+		gameplayCameraOffset_.y, -sine * gameplayCameraOffset_.x + cosine * gameplayCameraOffset_.z });
+	camera_->SetRotate({ gameplayCameraRotation_.x, heading + gameplayCameraRotation_.y, gameplayCameraRotation_.z });
+	camera_->Update();
 }
 
 void GamePlayScene::DrawDebugToolbar() {
@@ -626,17 +683,8 @@ void GamePlayScene::UpdateStartRunEffect() {
 
 void GamePlayScene::InitializeSceneReveal() {
 	// 画面を左右半分ずつ覆う黒いスプライトを作る。
-	revealLeftSprite_ = std::make_unique<Sprite>();
-	revealLeftSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	revealLeftSprite_->SetPosition({ 320.0f, 360.0f });
-	revealLeftSprite_->SetSize({ 640.0f, 720.0f });
-	revealLeftSprite_->SetColor({ 0.0f, 0.0f, 0.0f, 1.0f });
-
-	revealRightSprite_ = std::make_unique<Sprite>();
-	revealRightSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	revealRightSprite_->SetPosition({ 960.0f, 360.0f });
-	revealRightSprite_->SetSize({ 640.0f, 720.0f });
-	revealRightSprite_->SetColor({ 0.0f, 0.0f, 0.0f, 1.0f });
+	revealLeftSprite_ = CreateColorOverlay({ 320.0f, 360.0f }, { 640.0f, 720.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
+	revealRightSprite_ = CreateColorOverlay({ 960.0f, 360.0f }, { 640.0f, 720.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
 
 	sceneRevealTime_ = 0.0f;
 	sceneRevealActive_ = true;
@@ -646,11 +694,7 @@ void GamePlayScene::InitializeSceneReveal() {
 
 void GamePlayScene::InitializeGameUi() {
 	// 3Dを描いたあとにだけ重ねる夜色。UIはこのあとに描くため、読みやすさは保つ。
-	nightTintSprite_ = std::make_unique<Sprite>();
-	nightTintSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	nightTintSprite_->SetPosition({ 640.0f, 360.0f });
-	nightTintSprite_->SetSize({ 1280.0f, 720.0f });
-	nightTintSprite_->SetColor({ 0.03f, 0.08f, 0.16f, 0.28f });
+	nightTintSprite_ = CreateColorOverlay({ 640.0f, 360.0f }, { 1280.0f, 720.0f }, { 0.03f, 0.08f, 0.16f, 0.28f });
 	nightTintSprite_->Update();
 
 	// スコアの下に置き、ゲーム中でもタイトルへ戻れることを知らせる。
@@ -747,7 +791,7 @@ void GamePlayScene::UpdateSceneReveal() {
 	constexpr float kRevealDuration = 0.85f;
 	sceneRevealTime_ += kDeltaTime;
 	const float t = std::clamp(sceneRevealTime_ / kRevealDuration, 0.0f, 1.0f);
-	const float eased = t * t * (3.0f - 2.0f * t);
+	const float eased = SmoothStep(t);
 
 	revealLeftSprite_->SetPosition({ 320.0f - 650.0f * eased, 360.0f });
 	revealRightSprite_->SetPosition({ 960.0f + 650.0f * eased, 360.0f });
@@ -761,18 +805,10 @@ void GamePlayScene::UpdateSceneReveal() {
 
 void GamePlayScene::InitializeGameOverEffect() {
 	// 白画像を着色し、暗い赤のフラッシュと最後の暗転に使う。
-	gameOverTintSprite_ = std::make_unique<Sprite>();
-	gameOverTintSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	gameOverTintSprite_->SetPosition({ 640.0f, 360.0f });
-	gameOverTintSprite_->SetSize({ 1280.0f, 720.0f });
-	gameOverTintSprite_->SetColor({ 0.32f, 0.0f, 0.0f, 0.0f });
+	gameOverTintSprite_ = CreateColorOverlay({ 640.0f, 360.0f }, { 1280.0f, 720.0f }, { 0.32f, 0.0f, 0.0f, 0.0f });
 	gameOverTintSprite_->Update();
 
-	gameOverFadeSprite_ = std::make_unique<Sprite>();
-	gameOverFadeSprite_->Initialize(SpriteCommon::GetInstance(), "resources/human/white.png");
-	gameOverFadeSprite_->SetPosition({ 640.0f, 360.0f });
-	gameOverFadeSprite_->SetSize({ 1280.0f, 720.0f });
-	gameOverFadeSprite_->SetColor({ 0.0f, 0.0f, 0.0f, 0.0f });
+	gameOverFadeSprite_ = CreateColorOverlay({ 640.0f, 360.0f }, { 1280.0f, 720.0f }, { 0.0f, 0.0f, 0.0f, 0.0f });
 	gameOverFadeSprite_->Update();
 
 	deathHandStamps_.clear();
@@ -829,22 +865,24 @@ void GamePlayScene::UpdateGameOverSequence() {
 	gameOverPhaseTime_ += kDeltaTime;
 	float redAlpha = 0.0f;
 	float blackAlpha = 0.0f;
+	const float pathHeading = PrototypeCourse::CameraHeading();
+	const Math::Vector3 gameOverCamera = { -10.0f * std::sin(pathHeading), kGameplayCameraPosition.y, -10.0f * std::cos(pathHeading) };
 
 	switch (gameOverPhase_) {
 	case GameOverPhase::Impact: {
 		const float t = std::clamp(gameOverPhaseTime_ / kDeathImpactDuration, 0.0f, 1.0f);
 		const float shake = (1.0f - t) * 0.16f;
 		camera_->SetTranslate({
-			kGameplayCameraPosition.x + std::sin(gameOverPhaseTime_ * 85.0f) * shake,
-			kGameplayCameraPosition.y + std::cos(gameOverPhaseTime_ * 73.0f) * shake,
-			kGameplayCameraPosition.z,
+			gameOverCamera.x + std::sin(gameOverPhaseTime_ * 85.0f) * shake,
+			gameOverCamera.y + std::cos(gameOverPhaseTime_ * 73.0f) * shake,
+			gameOverCamera.z,
 		});
 		redAlpha = (1.0f - t) * 0.60f;
 		player_->UpdateTransformOnly();
 		if (t >= 1.0f) {
 			gameOverPhase_ = GameOverPhase::Falling;
 			gameOverPhaseTime_ = 0.0f;
-			camera_->SetTranslate(kGameplayCameraPosition);
+			camera_->SetTranslate(gameOverCamera);
 		}
 		break;
 	}
@@ -943,7 +981,7 @@ void GamePlayScene::Draw() {
 #endif
 	// 3Dゲーム画面を描いた後にHPと遷移用スプライトを重ねる。
 	courseManager_->Draw();
-	forestManager_->Draw();
+	forestManager_->Draw(coursePatternManager_.get());
 	if (gameplayStarted_) {
 		coursePatternManager_->Draw();
 	}

@@ -1,9 +1,14 @@
 #include "ForestManager.h"
+#include "CoursePatternManager.h"
 
 #include "Object3d.h"
 #include "Object3dCommon.h"
 #include "DebugLayout.h"
+#include "GameSettings.h"
+#include "Logger.h"
+#include "PrototypeCourse.h"
 #include <algorithm>
+#include <cmath>
 
 #ifdef USE_IMGUI
 #include <imgui.h>
@@ -14,7 +19,8 @@ namespace {
 constexpr int kTreesPerSide = 15;
 constexpr float kFirstTreeZ = -2.0f;
 constexpr float kTreeRecycleOffset = 4.0f;
-constexpr float kTreeGroundOffsetY = 1.15f;
+constexpr float kTreeGroundOffsetY = 0.0f;
+constexpr float kCedarScaleMultiplier = 2.4f;
 // 集落は点在させず、参道の左右を家並みとして密に埋める。
 constexpr int kBuildingsPerSide = 12;
 constexpr float kBuildingRecycleOffset = 6.0f;
@@ -36,6 +42,24 @@ float BuildingRotationTowardRoad(float side) {
 }
 
 void ForestManager::Initialize(Object3dCommon* object3dCommon) {
+	villagePreview_ = false;
+	lastRunDistance_ = 0.0f;
+	GameSettings settings;
+	std::string settingsError;
+	if (!LoadGameSettings(settings, settingsError)) {
+		Logger::Log("[GameSettings] " + settingsError + "; using defaults.\n");
+	}
+	treeScale_ = settings.treeScale * kCedarScaleMultiplier;
+	treeSideMin_ = settings.treeSideMin;
+	treeSideMax_ = settings.treeSideMax;
+	treeSpacingMin_ = settings.treeSpacingMin;
+	treeSpacingMax_ = settings.treeSpacingMax;
+	villageStartDistance_ = settings.villageStart;
+	villageFirstBuildingDistance_ = settings.firstBuildingDistance;
+	buildingScale_ = settings.buildingScale;
+	buildingSideMin_ = settings.buildingSideMin;
+	buildingSideMax_ = settings.buildingSideMax;
+	buildingSpacing_ = settings.buildingSpacing;
 	trees_.reserve(kTreesPerSide * 2);
 	for (const float side : { -1.0f, 1.0f }) {
 		float z = kFirstTreeZ;
@@ -43,7 +67,7 @@ void ForestManager::Initialize(Object3dCommon* object3dCommon) {
 			Tree tree{};
 			tree.object = std::make_unique<Object3d>();
 			tree.object->Initialize(object3dCommon);
-			tree.object->SetModel("tree.obj");
+			tree.object->SetModel("building/yn_nature_cedar.glb");
 			tree.object->SetScale({ treeScale_, treeScale_, treeScale_ });
 			tree.object->SetRotate({ 0.0f, RandomRotation(), 0.0f });
 			tree.object->SetTranslate({ RandomSideX(side), kTreeGroundOffsetY, z });
@@ -93,10 +117,12 @@ void ForestManager::Finalize() {
 	villageBuildings_.clear();
 	trees_.clear();
 	villageStarted_ = false;
+	villagePreview_ = false;
 }
 
 void ForestManager::Update(float cameraZ, float moveSpeed, float runDistance) {
 	lastCameraZ_ = cameraZ;
+	lastRunDistance_ = runDistance;
 	if (trees_.empty()) {
 		return;
 	}
@@ -160,11 +186,22 @@ void ForestManager::Update(float cameraZ, float moveSpeed, float runDistance) {
 	}
 }
 
-void ForestManager::Draw() {
+void ForestManager::UpdateTransformOnly() {
+	for (const auto& tree : trees_) { tree.object->Update(); }
+	for (const auto& building : villageBuildings_) { building.object->Update(); }
+	if (villageTorii_) { villageTorii_->Update(); }
+}
+
+void ForestManager::Draw(const CoursePatternManager* patterns) {
 	drawnTreeCount_ = 0;
 	drawnBuildingCount_ = 0;
 	for (const Tree& tree : trees_) {
-		if (IsInDrawRange(*tree.object)) {
+		const float treeCourseDistance = lastRunDistance_ + tree.object->GetTranslate().z;
+		const float forestEnd = villagePreview_
+			? lastRunDistance_ + lastCameraZ_ - kDrawBehindDistance
+			: villageStartDistance_;
+		const bool isInVillage = treeCourseDistance >= forestEnd;
+		if (!isInVillage && IsInDrawRange(*tree.object)) {
 			tree.object->Draw();
 			++drawnTreeCount_;
 		}
@@ -174,6 +211,7 @@ void ForestManager::Draw() {
 	}
 	// 開始時から遠方の家も描画する。視界に入る距離まで来るまでは見えない。
 	for (const VillageBuilding& building : villageBuildings_) {
+		if (patterns && patterns->IsHorseEntranceAt(building.side, building.object->GetTranslate().z)) { continue; }
 		if (IsInDrawRange(*building.object)) {
 			building.object->Draw();
 			++drawnBuildingCount_;
@@ -209,6 +247,7 @@ float ForestManager::RandomBuildingX(float side) {
 
 void ForestManager::StartVillage(float cameraZ, bool placeImmediately) {
 	villageStarted_ = true;
+	villagePreview_ = placeImmediately;
 	if (!placeImmediately) {
 		return;
 	}
@@ -230,26 +269,29 @@ void ForestManager::DrawImGui(float runDistance, float cameraZ) {
 #ifdef USE_IMGUI
 	DebugLayout::BeginPanel("World / Side Scenery", DebugLayout::Panel::Bottom);
 	ImGui::Text("Run Distance: %.0f m", runDistance);
-	ImGui::Text("Use sliders only. Restart the scene to reset placement.");
+	ImGui::Text("Initial settings: resources/gameSettings.json (reload on restart)");
+	ImGui::TextWrapped("Changes are temporary. Positions and spacing apply when scenery is recycled.");
+	ImGui::Text("Forest ground: dirt / grass | Village ground: stone / sand");
 	ImGui::Text("Drawn: Trees %zu / %zu, Houses %zu / %zu",
 		drawnTreeCount_, trees_.size(), drawnBuildingCount_, villageBuildings_.size());
 
 	ImGui::SeparatorText("Forest / Trees");
-	ImGui::SliderFloat("Tree Scale", &treeScale_, 0.05f, 0.60f);
+	ImGui::SliderFloat("Tree Scale", &treeScale_, 0.05f, 2.0f);
 	ImGui::SliderFloat("Tree Side Min", &treeSideMin_, 3.5f, 12.0f);
 	ImGui::SliderFloat("Tree Side Max", &treeSideMax_, 3.5f, 12.0f);
 	ImGui::SliderFloat("Tree Spacing Min", &treeSpacingMin_, 1.0f, 15.0f);
 	ImGui::SliderFloat("Tree Spacing Max", &treeSpacingMax_, 1.0f, 15.0f);
 
 	ImGui::SeparatorText("Village / Buildings");
-	ImGui::SliderFloat("Village Start (m)", &villageStartDistance_, 0.0f, 1000.0f);
+	ImGui::Text("Village Start: %.0f m (edit gameSettings.json and restart)", villageStartDistance_);
 	ImGui::SliderFloat("House Scale", &buildingScale_, 0.05f, 1.50f);
 	ImGui::SliderFloat("House Side Min", &buildingSideMin_, 4.3f, 15.0f);
 	ImGui::SliderFloat("House Side Max", &buildingSideMax_, 4.3f, 15.0f);
 	ImGui::SliderFloat("House Spacing", &buildingSpacing_, 2.0f, 30.0f);
-	ImGui::SliderFloat("First House Distance", &villageFirstBuildingDistance_, 5.0f, 100.0f);
-	ImGui::Text("Torii entrance: 300m");
-	if (!villageStarted_ && ImGui::Button("Preview Village Now")) {
+	ImGui::SliderFloat("Preview First House Distance", &villageFirstBuildingDistance_, 5.0f, 100.0f);
+	ImGui::Text("Torii entrance: %.0fm", villageStartDistance_);
+	ImGui::TextDisabled("Preview changes scenery only, not the course or torii.");
+	if (!villageStarted_ && ImGui::Button("Preview Village Scenery")) {
 		StartVillage(cameraZ, true);
 	}
 	ImGui::SameLine();

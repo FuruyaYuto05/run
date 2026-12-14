@@ -12,10 +12,19 @@ constexpr float kLogGroundY = 0.33f;
 // 倒れ終わるまでに余裕ができるよう、遠めから反応させる。
 constexpr float kLogFallTriggerZ = 16.0f;
 constexpr float kLogFallDuration = 0.52f;
+constexpr float kHorseStartX = 6.5f;
+constexpr float kHorseStep = 0.07f;
+// 馬が道に出始める姿を、プレイヤーが遠くから確認できるようにする。
+constexpr float kHorseEarlyTriggerDistance = 8.0f;
+struct ObstacleVisual { ObstacleType type; const char* model; float scale; };
+constexpr ObstacleVisual kObstacleVisuals[] = {
+	{ ObstacleType::StoneLantern, "building/k_ryu_shizumi_tourou.glb", 0.80f },
+	{ ObstacleType::Log, "maruta.obj", 0.55f },
+	{ ObstacleType::Horse, "building/horse_walk.glb", 0.22f },
+	{ ObstacleType::Rope, "building/rope_barrier.glb", 0.80f },
+};
 
-float SmoothStep(float t) {
-	return t * t * (3.0f - 2.0f * t);
-}
+using Math::SmoothStep;
 }
 
 Obstacle::Obstacle() = default;
@@ -33,6 +42,8 @@ void Obstacle::Initialize(Object3dCommon* object3dCommon, const Math::Vector3& i
 	logFallStarted_ = false;
 	logLandingDustEmitted_ = false;
 	logFallProgress_ = 0.0f;
+	horseEntranceSide_ = initialPosition.x < 0.0f ? -1.0f : 1.0f;
+	horseCrossing_ = false;
 	if (usesFallingLogEntrance_) {
 		logStandingSideX_ = initialPosition.x;
 		// 左右とも道側へ倒れる向きにする。
@@ -42,20 +53,24 @@ void Obstacle::Initialize(Object3dCommon* object3dCommon, const Math::Vector3& i
 		standingPosition.y = kLogGroundY + kLogStandingY;
 		object3d_->SetTranslate(standingPosition);
 		object3d_->SetRotate({ 0.0f, 0.0f, logStandingRotationZ_ });
+	} else if (type_ == ObstacleType::Horse) {
+		object3d_->SetTranslate({ horseEntranceSide_ * kHorseStartX, 0.0f, initialPosition.z });
+		object3d_->SetRotate({ 0.0f, -horseEntranceSide_ * kHalfPi, 0.0f });
 	} else {
 		object3d_->SetRotate({ 0.0f, 0.0f, 0.0f });
 	}
 }
 
 void Obstacle::ConfigureModel() {
-	if (type_ == ObstacleType::Log) {
-		// 道を横断する丸太。低いのでジャンプで越えられる。
-		object3d_->SetModel("maruta.obj");
-		object3d_->SetScale({ 0.55f, 0.55f, 0.55f });
-	} else {
-		// 森の参道に置く障害物は、沈み灯籠のモデルへ差し替える。
-		object3d_->SetModel("building/k_ryu_shizumi_tourou.glb");
-		object3d_->SetScale({ 0.80f, 0.80f, 0.80f });
+	const ObstacleVisual* visual = &kObstacleVisuals[0];
+	for (const ObstacleVisual& candidate : kObstacleVisuals) {
+		if (candidate.type == type_) { visual = &candidate; break; }
+	}
+	object3d_->SetModel(visual->model);
+	object3d_->SetScale({ visual->scale, visual->scale, visual->scale });
+	if (type_ == ObstacleType::Rope) {
+		// 横幅を１レーンに収め、下をスライディングできる高さへ伸ばす。
+		object3d_->SetScale({ 0.80f, 1.60f, 0.80f });
 	}
 }
 
@@ -63,7 +78,17 @@ void Obstacle::Finalize() {
 	object3d_.reset();
 }
 
-void Obstacle::Update() {
+void Obstacle::Update(float moveSpeed) {
+	if (type_ == ObstacleType::Horse) {
+		auto position = object3d_->GetTranslate();
+		if (moveSpeed > 0.0f && position.z <= moveSpeed * (kHorseStartX / kHorseStep) + kHorseEarlyTriggerDistance) {
+			horseCrossing_ = true;
+		}
+		if (horseCrossing_ && moveSpeed > 0.0f) {
+			position.x -= horseEntranceSide_ * kHorseStep;
+			object3d_->SetTranslate(position);
+		}
+	}
 	if (usesFallingLogEntrance_) {
 		Math::Vector3 position = object3d_->GetTranslate();
 		if (!logFallStarted_ && position.z <= kLogFallTriggerZ) {
@@ -96,6 +121,10 @@ void Obstacle::Update() {
 			}
 		}
 	}
+	object3d_->Update();
+}
+
+void Obstacle::UpdateTransformOnly() {
 	object3d_->Update();
 }
 

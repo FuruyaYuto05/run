@@ -538,8 +538,8 @@ DirectXCommon::~DirectXCommon()
 
 void DirectXCommon::InitializeFixFPS()
 {
-	// High-resolution timers avoid the large oversleep of a normal sleep_for.
-	// On systems that do not support them, the final yield loop is the fallback.
+	// 高精度タイマーで通常のsleepによる待ちすぎを抑える。
+	// 使用できない環境では末尾のyieldで待機する。
 	fpsWaitTimer_ = CreateWaitableTimerExW(
 		nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 	// 現在時間を記録する
@@ -561,8 +561,7 @@ void DirectXCommon::UpdateFixFPS()
 	// 経過時間をマイクロ秒で取得
 	const std::chrono::microseconds elapsed = std::chrono::duration_cast<std::chrono::microseconds>(now - reference_);
 
-	// Wait efficiently until just before the deadline, then yield for the final
-	// short interval. This prevents coarse scheduler sleeps from reducing FPS.
+	// 目標時刻の直前まではタイマーで待ち、残りは細かく待機する。
 	if (elapsed < kMinTime) {
 		constexpr auto kYieldMargin = std::chrono::microseconds(500);
 		const auto remaining = kMinTime - elapsed;

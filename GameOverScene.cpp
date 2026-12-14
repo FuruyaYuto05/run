@@ -47,16 +47,8 @@ constexpr std::array<Math::Vector2, 12> kHandPositions = {{
 	{ 175.0f, 505.0f }, { 1100.0f, 510.0f },
 }};
 
-float SmoothStep(float t) {
-	return t * t * (3.0f - 2.0f * t);
-}
-
-// お札が勢いよく貼り付くような、少し跳ね返る補間。
-float EaseOutBack(float t) {
-	constexpr float kBack = 1.70158f;
-	const float u = t - 1.0f;
-	return 1.0f + (kBack + 1.0f) * u * u * u + kBack * u * u;
-}
+using Math::SmoothStep;
+using Math::EaseOutBack;
 }
 
 #ifdef USE_IMGUI

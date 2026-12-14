@@ -46,6 +46,15 @@ namespace Math {
 	// グローバル関数は namespace で囲むことが推奨されるため、
 	// Mathという名前空間で宣言します。
 
+	// 演出の進行を滑らかにする共通の補間。入力は呼び出し側で必要に応じて制限する。
+	inline float SmoothStep(float t) { return t * t * (3.0f - 2.0f * t); }
+	inline float EaseOutBack(float t) {
+		constexpr float c1 = 1.70158f;
+		constexpr float c3 = c1 + 1.0f;
+		const float value = t - 1.0f;
+		return 1.0f + c3 * value * value * value + c1 * value * value;
+	}
+
 	Vector3 Lerp(const Vector3& v1, const Vector3& v2, float t);
 
 	Quaternion Normalize(const Quaternion& q);

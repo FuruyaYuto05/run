@@ -15,7 +15,6 @@ namespace {
 constexpr float kDeltaTime = 1.0f / 60.0f;
 constexpr float kHalfPi = 1.5707963f;
 constexpr char kRunnerModelPath[] = "Player/run.glb";
-// 元の自機と画面上でおおむね同じ高さになるようにする。
 constexpr float kRunnerScale = 2.05f;
 }
 
@@ -55,13 +54,10 @@ void TitleRunner::Update() {
 		model_->UpdateSkeleton(animation_, animationTime_);
 	}
 
-	// 位置の更新
 	Math::Vector3 position = object3d_->GetTranslate();
 	if (isMoving_) {
 		position.x += moveSpeed_;
-		if (position.x > endX_) {
-			position.x = startX_;
-		}
+		if (position.x > endX_) { position.x = startX_; }
 	}
 	object3d_->SetTranslate(position);
 	object3d_->Update();
@@ -72,13 +68,11 @@ void TitleRunner::ResetRun() {
 		return;
 	}
 	
-	// ImGuiで調整した高さと奥行きは残し、横位置だけ開始地点へ戻す。
 	Math::Vector3 position = object3d_->GetTranslate();
 	position.x = startX_;
 	object3d_->SetTranslate(position);
 	isMoving_ = true;
-
-	// 走行モーションも最初の姿勢から再生し直す。
+	// 走行モーションを最初から再生し直す。
 	animationTime_ = 0.0f;
 	if (model_ && animation_.duration > 0.0f) {
 		model_->UpdateSkeleton(animation_, animationTime_);

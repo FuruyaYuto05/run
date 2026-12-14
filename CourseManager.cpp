@@ -1,6 +1,10 @@
 #include "CourseManager.h"
 #include "CourseSegment.h"
 #include "DebugLayout.h"
+#include "Object3d.h"
+#include "Object3dCommon.h"
+#include "PrototypeCourse.h"
+#include "GameSettings.h"
 #include <algorithm>
 
 #ifdef USE_IMGUI
@@ -9,33 +13,55 @@
 // コースセグメントの数と長さを定義
 namespace {
 // コースセグメントの数
-constexpr int kCourseSegmentCount = 8;
+constexpr int kCourseSegmentCount = 48;
 // 追加した3枚はスタート位置より後方へ配置する
-constexpr int kRearCourseSegmentCount = 3;
+constexpr int kRearCourseSegmentCount = 18;
 // コースセグメントの長さ
-constexpr float kCourseSegmentLength = 12.0f;
+constexpr float kCourseSegmentLength = 2.0f;
 // コースセグメントの半分の長さ
 constexpr float kCourseSegmentHalfLength = kCourseSegmentLength * 0.5f;
 // 最初のコースセグメントのZ座標
 constexpr float kFirstCourseSegmentZ = 5.0f;
+constexpr float kCornerGrassHeight = -0.08f;
+constexpr float kCornerVillageGroundHeight = -0.18f;
+// カーブの内外と両端を覆う、平らな背景の地面。
+constexpr float kCurveGroundScale = 12.0f;
+constexpr float kCurveGroundThicknessScale = 0.02f;
 constexpr float kDeltaTime = 1.0f / 60.0f;
-// 15秒ごとに少しずつ速くし、慣れてきた頃に緊張感を上げる。
-constexpr float kSpeedUpIntervalSeconds = 15.0f;
-constexpr float kSpeedUpAmount = 0.02f;
-constexpr float kMaxMoveSpeed = 0.30f;
+// 10秒ごとに少しずつ速くし、序盤から緊張感を上げる。
+constexpr float kSpeedUpIntervalSeconds = 10.0f;
+constexpr float kSpeedUpAmount = 0.05f;
+constexpr float kMaxMoveSpeed = 0.5f;
 }
 
 CourseManager::CourseManager() = default;
 CourseManager::~CourseManager() = default;
 
 void CourseManager::Initialize(Object3dCommon* object3dCommon) {
+	GameSettings settings;
+	std::string settingsError;
+	if (LoadGameSettings(settings, settingsError)) { villageStartDistance_ = settings.villageStart; }
 	courseSegments_.reserve(kCourseSegmentCount);
 	for (int i = 0; i < kCourseSegmentCount; ++i) {
 		const float z = kFirstCourseSegmentZ +
 			kCourseSegmentLength * (i - kRearCourseSegmentCount);
 		auto courseSegment = std::make_unique<CourseSegment>();
 		courseSegment->Initialize(object3dCommon, { 0.0f, 0.0f, z });
+		courseSegment->SetForest(z < villageStartDistance_);
 		courseSegments_.push_back(std::move(courseSegment));
+	}
+	// 通過直後のカーブも含めて背景地面を再利用する。
+	for (size_t i = 0; i < 4; ++i) {
+		auto ground = std::make_unique<Object3d>();
+		ground->Initialize(object3dCommon);
+		ground->SetModel("building/yn_terrain_hollow.glb");
+		ground->SetPrototypeCourseMapping(false);
+		ground->SetScale({ kCurveGroundScale, kCurveGroundThicknessScale, kCurveGroundScale });
+		auto& light = ground->GetDirectionalLight();
+		light.color = { 0.72f, 0.85f, 0.68f, 1.0f };
+		light.intensity = 0.70f;
+		light.ambientIntensity = 0.20f;
+		cornerForestGrounds_.push_back(std::move(ground));
 	}
 	comparisonElapsedTime_ = 0.0f;
 	runDistance_ = 0.0f;
@@ -44,6 +70,7 @@ void CourseManager::Initialize(Object3dCommon* object3dCommon) {
 }
 
 void CourseManager::Finalize() {
+	cornerForestGrounds_.clear();
 	for (const auto& courseSegment : courseSegments_) {
 		courseSegment->Finalize();
 	}
@@ -64,13 +91,13 @@ void CourseManager::Update(float cameraZ, bool recycleSegments) {
 	if (recycleSegments) {
 		comparisonElapsedTime_ += kDeltaTime;
 		const int speedLevel = static_cast<int>(comparisonElapsedTime_ / kSpeedUpIntervalSeconds);
-		moveSpeed_ = std::min(initialMoveSpeed_ + speedLevel * kSpeedUpAmount, kMaxMoveSpeed);
+		moveSpeed_ = (std::min)(initialMoveSpeed_ + speedLevel * kSpeedUpAmount, kMaxMoveSpeed);
 		// スクロールした床の距離を、プレイ距離として記録する。
 		runDistance_ += moveSpeed_;
 		// 最も奥にある床の位置を基準に、通過した床を前方へ再配置する。
 		float furthestZ = courseSegments_.front()->GetPosition().z;
 		for (const auto& courseSegment : courseSegments_) {
-			furthestZ = std::max(furthestZ, courseSegment->GetPosition().z);
+			furthestZ = (std::max)(furthestZ, courseSegment->GetPosition().z);
 		}
 		for (const auto& courseSegment : courseSegments_) {
 			Math::Vector3 position = courseSegment->GetPosition();
@@ -83,7 +110,28 @@ void CourseManager::Update(float cameraZ, bool recycleSegments) {
 		}
 	}
 	for (const auto& courseSegment : courseSegments_) {
+		courseSegment->SetForest(runDistance_ + courseSegment->GetPosition().z < villageStartDistance_);
 		courseSegment->Update();
+	}
+	if (PrototypeCourse::enabled) {
+		for (size_t i = 0; i < cornerForestGrounds_.size(); ++i) {
+			const auto* turn = PrototypeCourse::GroundTurnAt(i);
+			if (!turn) { continue; }
+			const bool forest = turn->distance < villageStartDistance_;
+			{
+				const auto origin = PrototypeCourse::Center(PrototypeCourse::runDistance);
+				auto& ground = cornerForestGrounds_[i];
+				ground->SetModel(forest ? "building/yn_terrain_hollow.glb" : "building/k_ryu_samon.glb");
+				auto& light = ground->GetDirectionalLight();
+				light.color = forest ? Math::Vector4{ 0.72f, 0.85f, 0.68f, 1.0f } : Math::Vector4{ 0.48f, 0.60f, 0.82f, 1.0f };
+				light.intensity = forest ? 0.70f : 0.58f;
+				light.ambientIntensity = forest ? 0.20f : 0.08f;
+				const auto center = PrototypeCourse::Center(turn->distance + PrototypeCourse::kCurveLength * 0.5f);
+				ground->SetTranslate({ center.x - origin.x, forest ? kCornerGrassHeight : kCornerVillageGroundHeight, center.z - origin.z });
+				ground->SetRotate({ 0.0f, turn->headingBefore, 0.0f });
+				ground->Update();
+			}
+		}
 	}
 }
 
@@ -92,9 +140,20 @@ void CourseManager::UpdateTransformOnly() {
 	for (const auto& courseSegment : courseSegments_) {
 		courseSegment->Update();
 	}
+	if (PrototypeCourse::enabled) {
+		for (const auto& ground : cornerForestGrounds_) { ground->Update(); }
+	}
 }
 
 void CourseManager::Draw() {
+	if (PrototypeCourse::enabled) {
+		for (size_t i = 0; i < cornerForestGrounds_.size(); ++i) {
+			const auto* turn = PrototypeCourse::GroundTurnAt(i);
+			if (turn && std::abs(turn->distance - PrototypeCourse::runDistance) < 90.0f) {
+				cornerForestGrounds_[i]->Draw();
+			}
+		}
+	}
 	// コースセグメントを描画
 	for (const auto& courseSegment : courseSegments_) {
 		courseSegment->Draw();
@@ -118,6 +177,12 @@ void CourseManager::DrawImGui() {
 		"Mode: Floor Reuse");
 	ImGui::Text("Elapsed Time: %.1f sec", comparisonElapsedTime_);
 	ImGui::Text("Run Distance: %.0f", runDistance_);
+	if (PrototypeCourse::enabled) {
+		const auto& turn = PrototypeCourse::CurrentTurn();
+		ImGui::Text("Next turn: %s in %.1f m", turn.direction > 0 ? "Right" : "Left",
+			(std::max)(0.0f, turn.distance - runDistance_));
+		ImGui::Text("Turn spacing: %.0f - %.0f m (gameSettings.json)", PrototypeCourse::minInterval, PrototypeCourse::maxInterval);
+	}
 	ImGui::Text("Current Speed: %.2f", moveSpeed_);
 	ImGui::Text("Initial Segments: %d", kCourseSegmentCount);
 	ImGui::Text("Current Segments: %zu", courseSegments_.size());

@@ -52,17 +52,15 @@ constexpr float kRunnerFocusHeight = 2.5f;
 constexpr int kHandColumns = 6;
 constexpr int kHandRows = 4;
 constexpr int kHandStampCount = kHandColumns * kHandRows;
+struct OrbitShot { float upperBound; float radiusBase; float radiusRange; float heightBase; float heightRange; };
+constexpr OrbitShot kOrbitShots[] = {
+	{ 0.34f, 6.5f, 2.5f, 1.8f, 2.5f },
+	{ 0.67f, 10.0f, 4.0f, 8.0f, 4.0f },
+	{ 1.00f, 18.0f, 5.0f, 3.5f, 4.0f },
+};
 
-float EaseOutBack(float t) {
-	constexpr float c1 = 1.70158f;
-	constexpr float c3 = c1 + 1.0f;
-	const float value = t - 1.0f;
-	return 1.0f + c3 * value * value * value + c1 * value * value;
-}
-
-float SmoothStep(float t) {
-	return t * t * (3.0f - 2.0f * t);
-}
+using Math::EaseOutBack;
+using Math::SmoothStep;
 
 }
 
@@ -401,65 +399,39 @@ void TitleScene::UpdateHandTransition() {
 }
 
 void TitleScene::UpdateOrbitCamera() {
-	if (!camera_ || !runner_) {
-		return;
-	}
-
-	// 一定時間ごとに次のカメラ構図を選び直す。
+	if (!camera_ || !runner_) { return; }
 	orbitChangeTimer_ -= kDeltaTime;
-	if (orbitChangeTimer_ <= 0.0f) {
-		SelectNextOrbitTarget();
-	}
-
-	// 速度・距離・高さを急に切り替えず、次のランダム値へゆっくり近づける。
+	if (orbitChangeTimer_ <= 0.0f) { SelectNextOrbitTarget(); }
 	const float blend = 1.0f - std::exp(-kDeltaTime * 0.80f);
 	orbitSpeed_ += (orbitTargetSpeed_ - orbitSpeed_) * blend;
 	orbitRadius_ += (orbitTargetRadius_ - orbitRadius_) * blend;
 	orbitHeight_ += (orbitTargetHeight_ - orbitHeight_) * blend;
 	orbitAngle_ = std::fmod(orbitAngle_ + orbitSpeed_ * kDeltaTime, kTwoPi);
-
 	const Math::Vector3 runnerPosition = runner_->GetPosition();
-	const Math::Vector3 focus = {
-		runnerPosition.x,
-		runnerPosition.y + kRunnerFocusHeight,
-		runnerPosition.z
-	};
+	const Math::Vector3 focus = { runnerPosition.x, runnerPosition.y + kRunnerFocusHeight, runnerPosition.z };
 	const Math::Vector3 cameraPosition = {
 		focus.x + std::sin(orbitAngle_) * orbitRadius_,
 		focus.y + orbitHeight_,
 		focus.z - std::cos(orbitAngle_) * orbitRadius_
 	};
-
 	const float horizontalDistance = std::sqrt(
 		(focus.x - cameraPosition.x) * (focus.x - cameraPosition.x) +
 		(focus.z - cameraPosition.z) * (focus.z - cameraPosition.z));
 	const float pitch = std::atan2(cameraPosition.y - focus.y, horizontalDistance);
 	const float yaw = std::atan2(focus.x - cameraPosition.x, focus.z - cameraPosition.z);
-
 	camera_->SetTranslate(cameraPosition);
 	camera_->SetRotate({ pitch, yaw, 0.0f });
 }
 
 void TitleScene::SelectNextOrbitTarget() {
-	// 横方向には回り続けつつ、特徴の異なる3種類の構図をランダムに選ぶ。
-	// 約11～17秒で1周する範囲。タイトル表示中にも周回が目で分かる速さにする。
 	orbitTargetSpeed_ = 0.38f + NextRandom01() * 0.17f;
-
 	const float shotType = NextRandom01();
-	if (shotType < 0.34f) {
-		// 近距離：キャラクターを大きく映す。
-		orbitTargetRadius_ = 6.5f + NextRandom01() * 2.5f;
-		orbitTargetHeight_ = 1.8f + NextRandom01() * 2.5f;
-	} else if (shotType < 0.67f) {
-		// 俯瞰：上から走っている姿を見下ろす。
-		orbitTargetRadius_ = 10.0f + NextRandom01() * 4.0f;
-		orbitTargetHeight_ = 8.0f + NextRandom01() * 4.0f;
-	} else {
-		// 遠距離：キャラクターと周囲を広く映す。
-		orbitTargetRadius_ = 18.0f + NextRandom01() * 5.0f;
-		orbitTargetHeight_ = 3.5f + NextRandom01() * 4.0f;
+	const OrbitShot* shot = &kOrbitShots[2];
+	for (const OrbitShot& candidate : kOrbitShots) {
+		if (shotType < candidate.upperBound) { shot = &candidate; break; }
 	}
-
+	orbitTargetRadius_ = shot->radiusBase + NextRandom01() * shot->radiusRange;
+	orbitTargetHeight_ = shot->heightBase + NextRandom01() * shot->heightRange;
 	orbitChangeTimer_ = 3.5f + NextRandom01() * 3.0f;
 }
 

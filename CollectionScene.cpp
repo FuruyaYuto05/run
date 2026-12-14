@@ -19,16 +19,8 @@ constexpr Math::Vector2 kOpenBookSize = { 900.0f, 550.0f };
 constexpr float kBookEnterDuration = 0.55f;
 constexpr float kBookOpenDuration = 0.60f;
 
-float SmoothStep(float t) {
-	return t * t * (3.0f - 2.0f * t);
-}
-
-float EaseOutBack(float t) {
-	constexpr float c1 = 1.70158f;
-	constexpr float c3 = c1 + 1.0f;
-	const float value = t - 1.0f;
-	return 1.0f + c3 * value * value * value + c1 * value * value;
-}
+using Math::SmoothStep;
+using Math::EaseOutBack;
 }
 
 CollectionScene::CollectionScene() = default;

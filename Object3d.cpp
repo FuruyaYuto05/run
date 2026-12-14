@@ -8,6 +8,7 @@
 #include "Model.h"
 #include "ModelManager.h"
 #include "Camera.h"
+#include "PrototypeCourse.h"
 
 void Object3d::Initialize(Object3dCommon* object3dCommon)
 {
@@ -82,12 +83,23 @@ void Object3d::Update() {
     // ==============================
     // Transform から WorldMatrix を作る
     // ==============================
-    Math::Matrix4x4 worldMatrix =
-        Math::MakeAffineMatrix(
-            transform.scale,
-            transform.rotate,
-            transform.translate
-        );
+    Math::Matrix4x4 worldMatrix;
+    if (PrototypeCourse::enabled && prototypeCourseMapping_) {
+        const auto local = Math::MakeAffineMatrix(transform.scale, transform.rotate, Math::Vector3{ 0.0f, 0.0f, 0.0f });
+        const float pathHeading = prototypePlayer_ ? PrototypeCourse::CameraHeading() : PrototypeCourse::ObjectHeading(transform.translate.z);
+        const auto rotation = Math::MakeRotateYMatrix(pathHeading);
+        Math::Vector3 position = PrototypeCourse::Map(transform.translate);
+        if (prototypePlayer_) {
+            // レーン位置もカメラと同じ時間で回し、曲がり角で横へ飛ばないようにする。
+            const auto center = PrototypeCourse::Map({ 0.0f, transform.translate.y, transform.translate.z });
+            position.x = center.x + std::cos(pathHeading) * transform.translate.x;
+            position.z = center.z - std::sin(pathHeading) * transform.translate.x;
+        }
+        const auto translation = Math::MakeAffineMatrix(Math::Vector3{ 1.0f, 1.0f, 1.0f }, Math::Vector3{ 0.0f, 0.0f, 0.0f }, position);
+        worldMatrix = Math::Multiply(Math::Multiply(local, rotation), translation);
+    } else {
+        worldMatrix = Math::MakeAffineMatrix(transform.scale, transform.rotate, transform.translate);
+    }
 
     // ==============================
     // localMatrix を掛けた WorldMatrix を作る

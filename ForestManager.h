@@ -6,6 +6,7 @@
 
 class Object3d;
 class Object3dCommon;
+class CoursePatternManager;
 
 // 道の外側の木と、途中から現れる村の建物を管理する背景クラス。
 class ForestManager {
@@ -13,7 +14,8 @@ public:
 	void Initialize(Object3dCommon* object3dCommon);
 	void Finalize();
 	void Update(float cameraZ, float moveSpeed, float runDistance);
-	void Draw();
+	void UpdateTransformOnly();
+	void Draw(const CoursePatternManager* patterns = nullptr);
 	void DrawImGui(float runDistance, float cameraZ);
 
 private:
@@ -37,6 +39,8 @@ private:
 	std::vector<VillageBuilding> villageBuildings_;
 	std::unique_ptr<Object3d> villageTorii_;
 	bool villageStarted_ = false;
+	bool villagePreview_ = false;
+	float lastRunDistance_ = 0.0f;
 	// ImGuiから即時調整する背景配置パラメーター。
 	float treeScale_ = 0.25f;
 	float treeSideMin_ = 3.803f;

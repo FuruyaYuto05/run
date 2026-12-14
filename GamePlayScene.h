@@ -58,6 +58,7 @@ private:
 	void UpdateGameplayParticles();
 	void UpdateOpeningParticles();
 	void DrawDebugToolbar();
+	void ApplyGameplayCamera();
 	float NextDeathHandRandom01();
 
 	Object3dCommon* object3dCommon_ = nullptr;
@@ -85,6 +86,7 @@ private:
 	std::vector<DeathHandStamp> deathHandStamps_;
 	Animation animation_{};
 	Animation jumpAnimation_{};
+	Animation slideAnimation_{};
 	Animation deathAnimation_{};
 	Animation ghostAnimation_{};
 	float animationTime_ = 0.0f;
@@ -104,6 +106,8 @@ private:
 	bool sceneRevealActive_ = true;
 	bool tutorialActive_ = true;
 	bool debugPaused_ = false;
+	Math::Vector3 gameplayCameraOffset_{ 0.0f, 4.0f, -10.0f };
+	Math::Vector3 gameplayCameraRotation_{ 0.3f, 0.0f, 0.0f };
 	int soulCollectedCount_ = 0;
 	int score_ = 0;
 	GameOverPhase gameOverPhase_ = GameOverPhase::None;
